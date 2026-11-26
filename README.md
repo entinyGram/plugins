@@ -1,6 +1,12 @@
-# entinyGram plugins
+<p align="center">
+  <img src="assets/banner.svg" width="100%" alt="entinyGram plugins" />
+</p>
 
-official plugins for [entinyGram](https://github.com/entaytion/entinyGram), built for the [inugram](https://github.com/teidesu/inugram) plugin engine.
+# plugins
+
+official plugins for [entinyGram](https://github.com/entinyGram/android), built for the [inugram](https://github.com/teidesu/inugram) plugin engine.
+
+[download](https://github.com/entinyGram/android/releases) · [website](https://entaytion.is-a.dev/entinygram) · [catalog](https://t.me/entinyGramPlugins) · [donate](https://entaytion.is-a.dev/donate)
 
 - [plugins](#plugins): what is in the repo
 - [install](#install): from the app, a file or adb
@@ -87,6 +93,10 @@ scripts/            build, catalog, tags
 release/            bundles and catalog.json
 ```
 
+## credits
+
+thanks to [inugram](https://github.com/teidesu/inugram) by [@teidesu](https://github.com/teidesu) for the engine and toolchain. ported plugins name their original authors in the plugin manifest.
+
 ## license
 
-gpl-2.0-or-later, see [LICENSE](LICENSE). thanks to [inugram](https://github.com/teidesu/inugram) by [@teidesu](https://github.com/teidesu) for the engine and toolchain.
+gpl-2.0-or-later, see [LICENSE](LICENSE).
