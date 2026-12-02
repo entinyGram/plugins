@@ -30,6 +30,13 @@
         "@inugram/plugin-types": "workspace:*",
       },
     },
+    "plugins/features/blocked-avatars": {
+      "name": "@entiny-plugins/blocked-avatars",
+      "devDependencies": {
+        "@inugram/cli": "workspace:*",
+        "@inugram/plugin-types": "workspace:*",
+      },
+    },
     "plugins/features/calendar-systems": {
       "name": "@entiny-plugins/calendar-systems",
       "devDependencies": {
@@ -168,6 +175,8 @@
     "@e18e/eslint-plugin": ["@e18e/eslint-plugin@0.3.0", "", { "dependencies": { "eslint-plugin-depend": "1.5.0" }, "optionalDependencies": { "eslint": "10.2.0" } }, "sha512-hHgfpxsrZ2UYHcicA+tGZnmk19uJTaye9VH79O+XS8R4ona2Hx3xjhXghclNW58uXMk3xXlbYEOMr8thsoBmWg=="],
 
     "@entiny-plugins/2gis": ["@entiny-plugins/2gis@workspace:plugins/features/2gis"],
+
+    "@entiny-plugins/blocked-avatars": ["@entiny-plugins/blocked-avatars@workspace:plugins/features/blocked-avatars"],
 
     "@entiny-plugins/calendar-systems": ["@entiny-plugins/calendar-systems@workspace:plugins/features/calendar-systems"],
 
