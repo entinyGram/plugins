@@ -65,6 +65,13 @@
         "@inugram/plugin-types": "workspace:*",
       },
     },
+    "plugins/features/presence-dots": {
+      "name": "@entiny-plugins/presence-dots",
+      "devDependencies": {
+        "@inugram/cli": "workspace:*",
+        "@inugram/plugin-types": "workspace:*",
+      },
+    },
     "plugins/features/reg-date": {
       "name": "@entiny-plugins/reg-date",
       "devDependencies": {
@@ -171,6 +178,8 @@
     "@entiny-plugins/doc-viewer": ["@entiny-plugins/doc-viewer@workspace:plugins/features/doc-viewer"],
 
     "@entiny-plugins/no-vibration": ["@entiny-plugins/no-vibration@workspace:plugins/features/no-vibration"],
+
+    "@entiny-plugins/presence-dots": ["@entiny-plugins/presence-dots@workspace:plugins/features/presence-dots"],
 
     "@entiny-plugins/reg-date": ["@entiny-plugins/reg-date@workspace:plugins/features/reg-date"],
 
