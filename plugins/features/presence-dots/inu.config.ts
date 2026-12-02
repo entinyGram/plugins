@@ -10,7 +10,7 @@ export default defineConfig({
         author: 'entinyGram',
         version: '1.0.0',
         description: 'Shows customizable avatar dots based on online status and last-seen time.',
-        icon: 'inu://presenceDots',
+        icon: 'tg://addstickers?set=entinyGramPlugins&idx=0',
         grants: ['unsafe.jvm', 'unsafe.xposed'],
         extra: { 'entiny-tags': 'chat ui' },
       },

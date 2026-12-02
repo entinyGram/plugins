@@ -14,7 +14,7 @@ export default defineConfig({
           uk: 'Застарілий. Орієнтовна дата реєстрації акаунта в меню профілю',
           ru: 'Устарел. Примерная дата регистрации аккаунта в меню профиля',
         },
-        icon: 'inu://settings',
+        icon: 'tg://addstickers?set=entinyGramPlugins&idx=7',
         grants: [],
         extra: { 'entiny-tags': 'chat tools' },
       },

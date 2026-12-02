@@ -14,7 +14,7 @@ export default defineConfig({
           uk: 'Застарілий. Вимикає тактильний відгук, вібрацію та вібрацію сповіщень, кожне окремим перемикачем',
           ru: 'Устарел. Отключает тактильный отклик, вибрацию и вибрацию уведомлений, каждое отдельным переключателем',
         },
-        icon: 'inu://settings',
+        icon: 'tg://addstickers?set=entinyGramPlugins&idx=6',
         grants: ['unsafe.jvm', 'unsafe.xposed'],
         extra: { 'entiny-tags': 'tools' },
       },

@@ -10,7 +10,7 @@ export default defineConfig({
         author: 'entinyGram',
         version: '1.2.0',
         description: 'Deprecated. Animated typing and deleting in the message input',
-        icon: 'inu://edit',
+        icon: 'tg://addstickers?set=entinyGramPlugins&idx=8',
         grants: ['unsafe.jvm', 'unsafe.xposed'],
         extra: { 'entiny-tags': 'ui chat' },
       },

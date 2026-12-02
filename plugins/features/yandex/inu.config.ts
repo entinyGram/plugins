@@ -11,6 +11,7 @@ export default defineConfig({
         author: 'entinyGram',
         version: '1.2.0',
         description: 'Yandex Cloud Translate and Yandex static maps',
+        icon: 'tg://addstickers?set=entinyGramPlugins&idx=10',
         grants: ['fetch(translate.api.cloud.yandex.net)', 'unsafe.jvm', 'unsafe.xposed'],
         extra: { 'entiny-tags': 'ai integrations' },
       },

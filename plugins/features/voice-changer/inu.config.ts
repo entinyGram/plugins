@@ -14,7 +14,7 @@ export default defineConfig({
           uk: 'Змінює ваш голос у голосових, відеоповідомленнях і дзвінках',
           ru: 'Меняет ваш голос в голосовых, видеосообщениях и звонках',
         },
-        icon: 'inu://mute',
+        icon: 'tg://addstickers?set=entinyGramPlugins&idx=9',
         grants: ['unsafe.jvm', 'unsafe.xposed'],
         extra: { 'entiny-tags': 'media calls' },
       },

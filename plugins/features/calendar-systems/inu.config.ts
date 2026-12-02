@@ -10,7 +10,7 @@ export default defineConfig({
         author: 'entinyGram',
         version: '1.2.0',
         description: 'Show dates in the Hijri, Persian, Indian and other calendars',
-        icon: 'inu://calendar',
+        icon: 'tg://addstickers?set=entinyGramPlugins&idx=2',
         // rewrites how the app formats dates, which is what these two grants are for
         grants: ['unsafe.jvm', 'unsafe.xposed'],
         extra: { 'entiny-tags': 'ui' },

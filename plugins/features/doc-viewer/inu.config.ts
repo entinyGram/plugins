@@ -10,7 +10,7 @@ export default defineConfig({
         author: 'Daxo-Developer && @Daxo_OS (original), entinyGram (Inugram port)',
         version: '1.2.0',
         description: 'In-app viewer for PDF, DOCX, XLSX, text, code, images, archives and more',
-        icon: 'inu://document',
+        icon: 'tg://addstickers?set=entinyGramPlugins&idx=5',
         grants: ['unsafe.jvm', 'unsafe.xposed', 'clipboard.write'],
         extra: { 'entiny-tags': 'media tools' },
       },

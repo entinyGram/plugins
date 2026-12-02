@@ -11,6 +11,7 @@ export default defineConfig({
         author: 'entinyGram',
         version: '1.2.0',
         description: '2GIS map and location previews',
+        icon: 'tg://addstickers?set=entinyGramPlugins&idx=1',
         grants: ['unsafe.jvm', 'unsafe.xposed'],
         extra: { 'entiny-tags': 'integrations' },
       },

@@ -14,7 +14,7 @@ export default defineConfig({
           uk: 'Власний текст для міток «змінено» і «видалено» на повідомленнях',
           ru: 'Свой текст для меток «изменено» и «удалено» на сообщениях',
         },
-        icon: 'inu://edit',
+        icon: 'tg://addstickers?set=entinyGramPlugins&idx=4',
         grants: ['unsafe.jvm', 'unsafe.xposed'],
         extra: { 'entiny-tags': 'ui chat' },
       },
