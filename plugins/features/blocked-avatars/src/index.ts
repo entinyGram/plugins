@@ -7,6 +7,10 @@ const Accounts = cls('org.telegram.messenger.UserConfig')
 const Messages = cls('org.telegram.messenger.MessagesController')
 const Emoji = cls('org.telegram.messenger.Emoji')
 const matches = new (cls('java.util.WeakHashMap'))()
+const Color = cls('android.graphics.Color')
+const AndroidUtilities = cls('org.telegram.messenger.AndroidUtilities')
+const paint = cls('android.graphics.Paint').getDeclaredConstructor('(I)V').newInstance(1)
+const dp = (n: number): number => AndroidUtilities.callStatic('dp(F)I', n)
 
 const userType = 'Lorg/telegram/tgnet/TLRPC$User;'
 const drawableType = 'Landroid/graphics/drawable/Drawable;'
@@ -16,6 +20,7 @@ let showBlocked = localStorage.getItem('blocked') === 'true'
 let showBlockedMe = localStorage.getItem('blocked-me') === 'true'
 let emoji = localStorage.getItem('emoji') ?? '🤡'
 if (!emojiDrawable(emoji)) emoji = '🤡'
+let style: 'emoji' | 'dot' = localStorage.getItem('style') === 'dot' ? 'dot' : 'emoji'
 
 function isBlocked(account: number, id: number): boolean {
   return id > 0 && Messages.callStatic('getInstance', account)
@@ -28,18 +33,24 @@ function likelyBlockedMe(user: JavaObject): boolean {
     && !user.getField('apply_min_photo') && !user.getField('stories_unavailable')
 }
 
+function matchUser(account: number, id: number, user?: JavaObject): 'blocked' | 'blocked-me' | null {
+  if (id <= 0 || (user && Users.callStatic('isDeleted', user))) return null
+  if (showBlocked && isBlocked(account, id)) return 'blocked'
+  if (showBlockedMe && user && likelyBlockedMe(user)) return 'blocked-me'
+  return null
+}
+
 function mark(avatar: JavaObject, account: number, id: number, user?: JavaObject) {
   matches.call('remove', avatar)
-  if (id <= 0 || (user && Users.callStatic('isDeleted', user))) return
-  if (showBlocked && isBlocked(account, id)) matches.call('put', avatar, 'blocked')
-  else if (showBlockedMe && user && likelyBlockedMe(user)) matches.call('put', avatar, 'blocked-me')
+  const match = matchUser(account, id, user)
+  if (match) matches.call('put', avatar, match)
 }
 
 const draw = Avatar.getDeclaredMethod('draw(Landroid/graphics/Canvas;)V')
 inu.xposed.hookMethod(draw, {
   before(ctx) {
     const avatar = ctx.thisObject
-    if (!avatar || (!showBlocked && !showBlockedMe)) return
+    if (!avatar || style !== 'emoji' || (!showBlocked && !showBlockedMe)) return
     const match = matches.call('get', avatar)
     if (!(match === 'blocked' ? showBlocked : match === 'blocked-me' && showBlockedMe)) return
     if (avatar.getField('avatarType') !== 0 || avatar.getField('customIconDrawable') || avatar.getField('drawDeleted')) return
@@ -109,12 +120,53 @@ inu.xposed.hookMethod(Receiver.getDeclaredMethod(`setForUserOrChat(Lorg/telegram
     const avatar = ctx.args[1]
     if (!receiver || !User.isInstance(user) || !Avatar.isInstance(avatar)) return
     mark(avatar, receiver.getField('currentAccount'), user.getField('id'), user)
-    if (matches.call('get', avatar) !== 'blocked') return
+    if (style !== 'emoji' || matches.call('get', avatar) !== 'blocked') return
     receiver.call(`setImage(Lorg/telegram/messenger/ImageLocation;Ljava/lang/String;${drawableType}Ljava/lang/String;Ljava/lang/Object;I)V`,
       null, null, avatar, null, ctx.args[2], 0)
     ctx.setReturnValue(null)
   },
 })
+
+function drawDot(receiver: JavaObject, canvas: JavaObject) {
+  const user = receiver.call('getParentObject')
+  if (!matchUser(receiver.getField('currentAccount'), user.getField('id'), user)) return
+  const size = receiver.call('getImageWidth') as number
+  // a larger user image is a photo opened to full width, not an avatar
+  if (!receiver.call('getVisible') || size <= 0 || size > dp(150)) return
+  const alpha = Math.floor((receiver.call('getAlpha') as number) * 255)
+  const x = (receiver.call('getImageX2') as number) - size * 0.15
+  const y = (receiver.call('getImageY2') as number) - size * 0.15
+  const radius = size * 0.13
+  paint.call('setColor', Color.getStaticField('WHITE'))
+  paint.call('setAlpha', alpha)
+  canvas.call('drawCircle(FFFLandroid/graphics/Paint;)V', x, y, radius + dp(1.5), paint)
+  paint.call('setColor', Color.getStaticField('BLACK'))
+  paint.call('setAlpha', alpha)
+  canvas.call('drawCircle(FFFLandroid/graphics/Paint;)V', x, y, radius, paint)
+}
+
+const UserType: any = User
+let dotHook: Disposer | undefined
+
+function syncDotHook() {
+  const needed = style === 'dot' && (showBlocked || showBlockedMe)
+  if (needed && !dotHook) {
+    dotHook = inu.xposed.hookMethod(Receiver.getDeclaredMethod('draw(Landroid/graphics/Canvas;)Z'), {
+      // runs in java, so stickers and media never reach js
+      filter: inu.jvm.routine(function () {
+        return (this as any).getParentObject() instanceof UserType
+      }),
+      after(ctx) {
+        if (ctx.thisObject && !ctx.throwable) drawDot(ctx.thisObject, ctx.args[0])
+      },
+    })
+  } else if (!needed && dotHook) {
+    dotHook()
+    dotHook = undefined
+  }
+}
+
+syncDotHook()
 
 const page = inu.ui.settingsPage({
   title: 'Blocked avatars',
@@ -126,6 +178,7 @@ const page = inu.ui.settingsPage({
       onChange(value) {
         showBlocked = value
         localStorage.setItem('blocked', String(value))
+        syncDotHook()
       },
     }),
     inu.ui.check({
@@ -136,6 +189,24 @@ const page = inu.ui.settingsPage({
       onChange(value) {
         showBlockedMe = value
         localStorage.setItem('blocked-me', String(value))
+        syncDotHook()
+      },
+    }),
+    inu.ui.button({
+      id: 'style',
+      text: 'Mark style',
+      value: style === 'dot' ? 'Black dot' : 'Emoji',
+      onClick(anchor) {
+        const choose = (next: 'emoji' | 'dot') => {
+          style = next
+          localStorage.setItem('style', next)
+          syncDotHook()
+          page.invalidate()
+        }
+        anchor.openMenu([
+          { text: 'Emoji instead of the avatar', onClick: () => choose('emoji') },
+          { text: 'Black dot on the avatar', onClick: () => choose('dot') },
+        ])
       },
     }),
     inu.ui.button({
@@ -155,7 +226,7 @@ const page = inu.ui.settingsPage({
         page.invalidate()
       },
     }),
-    inu.ui.separator('Reopen chats or profiles to refresh avatars after changing either switch.'),
+    inu.ui.separator('Reopen chats or profiles to refresh avatars after changing these settings.'),
   ],
 })
 

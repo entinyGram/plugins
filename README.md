@@ -30,7 +30,7 @@ every plugin is a standalone `.inu.js` bundle with its own settings page under `
 | [registration date](plugins/features/reg-date/) | `entinygram.reg-date` | `1.0.0` | deprecated | estimated account registration date in the profile menu |
 | [custom marks](plugins/features/custom-marks/) | `entinygram.custom-marks` | `1.0.0` | active | your own text for the edited and deleted marks |
 | [colored online dots](plugins/features/presence-dots/) | `entinygram.presence-dots` | `1.0.0` | active | customizable colors for online and exact last-seen statuses |
-| [blocked avatars](plugins/features/blocked-avatars/) | `entinygram.blocked-avatars` | `1.0.0` | active | replaces blocked users’ avatars with a chosen emoji |
+| [blocked avatars](plugins/features/blocked-avatars/) | `entinygram.blocked-avatars` | `1.1.0` | active | marks blocked users’ avatars with a chosen emoji or a black dot |
 | [voice changer](plugins/features/voice-changer/) | `entinygram.voice-changer` | `1.2.0` | active | changes your voice in voice and video messages and calls |
 
 ## install
