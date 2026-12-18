@@ -1,6 +1,6 @@
 // WebRTC delivers one 10 ms block at a time. Downmix to mono 16 kHz.
 export const block = 320
-export const limit = 60000
+export const partBlocks = 30000
 export function supported(api: number) {
   return Number.isInteger(api) && api >= 23
 }
@@ -31,7 +31,7 @@ export function mix(out: DataView, index: number, remote?: Int16Array, mic?: Int
 }
 
 export function header(size: number) {
-  if (size <= 0 || size % block || size > block * limit) throw Error('Invalid recording length')
+  if (size <= 0 || size % block || size > block * 60000) throw Error('Invalid recording length')
   const data = new Uint8Array(44)
   const v = new DataView(data.buffer)
   for (const [pos, text] of [[0, 'RIFF'], [8, 'WAVEfmt '], [36, 'data']] as const)

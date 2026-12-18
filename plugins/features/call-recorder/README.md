@@ -1,26 +1,32 @@
 # Call recorder
 
-Experimental, audio-only plugin inspired by [entinyGram/android#136](https://github.com/entinyGram/android/pull/136). This is an independent implementation using the plugin SDK. It does not depend on the Android PR or ship native code.
+Experimental standalone implementation of parts of [entinyGram/android#136](https://github.com/entinyGram/android/pull/136). No host patch or bundled native code.
 
-## Use
+## Recording
 
-1. Ask everyone for permission. No recording starts automatically.
-2. During an established private voice/video call or WebRTC voice chat, open Settings → Plugins → Call recorder on the calling account. Start recording and confirm consent. If the call UI prevents access to settings, minimize it first.
-3. Return to this page to pause, resume or stop. Switching calls, account changes, disconnects, hook errors and unloading stop capture. A paused session does not collect audio.
-4. After the call, tap a recording to listen, export a WAV with Android's file picker, send to Saved Messages after confirmation, or delete it. Export important files before uninstalling. A private-call text notice is opt-in and does not replace consent.
+Open Settings → Plugins → Call recorder on the calling account. Minimize the call UI if needed. Start manually during an established call, voice chat or RTMP broadcast. Optionally select remote video before starting. Use the same page to pause, resume or stop.
 
-## Compatibility and scope
+In a private call the plugin sends a recording notice to the other caller before attaching the hooks. No reply is requested or awaited. If sending fails, recording does not start. Group and broadcast notices are manual. Inform participants and obtain any necessary permission before recording. The app shows a local start toast, periodic reminders and an active status on the settings page.
 
-Requires a plugin-enabled entinyGram build with Android plugin API 1 and JVM routines. The host's minimum is Android 6.0 (API 23). Android 6 introduced the nonblocking byte-array playback overload used here. The host does not declare a maximum OS version. Its compile SDK is not a runtime ceiling. Newer versions still require working hooks, the expected VoIPService and WebRTC thread names. The API guard was tested with synthetic values through 38, not devices. Unsupported input or missing playout stops capture.
+To arm automatic audio recording, enter one private caller's numeric Telegram ID before the call. This is off by default, expires in 15 minutes, applies to the current account and is consumed on the first matching call. It does not survive plugin unload. No automatic group, conference or video capture. Switching account, ending a call or a disconnect stops recording. A resume starts a new MP4.
 
-Audio only, including the audio portion of private video calls. No video frames, RTMP, automatic recording, background service, native call buttons or automatic uploads. Group audio is the mixed WebRTC output, not separate participant tracks. No group notices. The optional saved-file notice is an in-app toast. A reconnect may require fresh consent. Pausing creates no gap in the file.
+## Media
 
-## Data and grants
+- WebRTC audio uses the microphone and mixed playout. Muted microphone blocks are skipped. RTMP uses only the active Media3 player's positive audio session ID and never installs a microphone hook. Only mono/stereo PCM16 ByteBuffer writes are supported. A player change or unsupported output can stop recording.
+- Audio is continuous across five-minute PCM files until stopped or storage runs out. Each file can be played, exported as WAV, sent to Saved Messages or deleted. Conversion and playback load one part at a time. Older ten-minute clips remain readable.
+- Optional MP4 uses an additional WebRTC renderer, H.264 at 640×480 up to 20 fps and mono AAC. The source is the remote camera, the first active group sink at start or the stream picture. No gallery, local camera overlay or automatic source handoff. Video needs an active source. If setup fails or no keyframe arrives, audio can continue alone. Export or send the MP4 to view it.
+- Files use account-prefixed names in plugin storage. The UI filters by account. They are not separately encrypted. Export before uninstalling. A temporary MP4 in the app cache is copied in 256 KiB chunks at stop and then deleted. Allow room for both copies. Forced termination or the plugin unload deadline can interrupt finalization. Stop before unloading.
 
-- unsafe.jvm and unsafe.xposed access the active service and the WebRTC AudioRecord and AudioTrack paths only for an explicitly started session. Native audio threads copy 10 ms PCM16 frames to bounded queues. The plugin drains them separately, downmixes, resamples and saturates peaks.
-- fs stores account-prefixed raw mono PCM16 (16 kHz, little endian, about 1.92 MB/minute) in the plugin directory. The default 50 MB quota is shared across recordings. A clip is capped at ten recorded minutes. Files are not separately encrypted and remain on the device until deleted. Account filtering in the UI is not cryptographic isolation.
-- account.write(send) is for optional one-to-one notices and explicit Saved Messages uploads. The plugin has no network grant.
+## Compatibility and grants
 
-## Verification
+Requires plugin-enabled entinyGram with plugin API 1, Android 6.0 (API 23) or newer. The client declares no maximum Android version. The compile SDK is not a runtime limit. JVM hook availability, WebRTC classes, audio session routing, hardware codecs and EGL support vary by build and device.
 
-Run bun test tests, bun inu check and bun inu build here. Tests simulate the JVM bridge and synthetic PCM. On devices verify first and last supported Android releases, both call directions, muted intervals, speaker/Bluetooth changes, group join and leave, pause, unload, file export and playback. Check call quality, CPU load and hooks alongside voice changer before shipping.
+- unsafe.jvm and unsafe.xposed access call components and bounded audio queues. Hooks are installed only during an active recording.
+- fs(1gb) requests up to 1 GB in the plugin directory, shared across accounts. There is no fixed session duration. Free storage and quota still limit recording.
+- account.write(send) sends private-call notices and explicitly requested Saved Messages uploads. No automatic media uploads.
+
+## Validation
+
+From the plugin folder run bun test tests, bun tests/session.integration.ts, bun tests/video.integration.ts, bun inu check and bun inu build. Tests use synthetic audio, time and simulated Android APIs. They do not prove device compatibility.
+
+Before release, verify private calls, voice chats, RTMP, audio focus, Bluetooth, muted intervals, pause, quota exhaustion, codec fallback, orientation, synchronization, playback, uploads and unload on API 23 and newer physical devices.

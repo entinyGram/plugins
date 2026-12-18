@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { block, decode, header, limit, mix, supported } from '../src/audio'
+import { block, decode, header, mix, supported } from '../src/audio'
 
 test('API floor and no invented upper bound', () => {
   for (const n of [22, NaN, 22.9]) expect(supported(n)).toBe(false)
@@ -31,7 +31,7 @@ test('mute, silence and clipping', () => {
   expect([0, 1, 2, 3].map(i => view.getInt16(i * block, true))).toEqual([26000, 32767, -32768, 0])
 })
 test('WAV metadata and storage boundaries', () => {
-  const size = block * limit
+  const size = block * 60000
   const h = new DataView(header(size).buffer)
   expect(h.getUint32(4, true)).toBe(size + 36)
   expect(h.getUint32(24, true)).toBe(16000)

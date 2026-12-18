@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict'
+let failure = false, removed = 0, released = 0, saved = 0, deleted = 0, now = 0
+const calls: number[] = []
+class J {
+  fields: Record<string, any> = {}
+  call(name: string, ...args: any[]) { return (this as any)[name.split('(')[0]]?.(...args) }
+  getField(k: string) { return this.fields[k] }
+  setField(k: string, v: any) { this.fields[k] = v }
+  release() { released++ }
+}
+class Format extends J {
+  constructor(public mime: string) { super() }
+  getString() { return this.mime }
+}
+class Encoder extends J {
+  seq = 0
+  configure() { if (failure) throw Error('codec failed') }
+  dequeueOutputBuffer(info: J) {
+    this.seq++
+    if (this.seq === 1) return -2
+    if (this.seq % 2 !== 0) return -1
+    info.fields = { flags: 1, size: 12, presentationTimeUs: this.seq * 10000 }
+    return 0
+  }
+  createInputSurface() { return new J() }
+  dequeueInputBuffer() { return 1 }
+  getInputBuffer() { return new class extends J { remaining() { return 2048 } }() }
+}
+class Mux extends J {
+  started = false
+  track = 0
+  addTrack() { return this.track++ }
+  start() { assert.equal(this.track, 2); this.started = true }
+  writeSampleData(i: number) { assert.ok(this.started); calls.push(i) }
+}
+class File extends J {
+  length() { return 128 }
+  delete() { deleted++ }
+}
+const classes: Record<string, any> = {
+  MediaCodec: { callStatic: () => new Encoder() },
+  MediaFormat: { callStatic: (_: string, mime: string) => new Format(mime) },
+  MediaMuxer: Mux, 'MediaCodec$BufferInfo': J,
+  SystemClock: { callStatic: () => now },
+  File: { callStatic: () => new File() },
+  FileInputStream: class extends J { getChannel() { return new class extends J { read() { return 128 } }() } },
+  ByteBuffer: { callStatic: () => new class extends J { array() { return new Uint8Array(128) } }() },
+  VideoCapturerDevice: { callStatic: () => new J() },
+  EglRenderer: J, GlRectDrawer: J, EglBase: { getStaticField: () => [] },
+}
+const owner = new J()
+owner.fields.rtmpStreamVideoSinks = new class extends J { removeSink() { removed++ } }()
+Object.assign(globalThis, { inu: {
+  jvm: { cls: (name: string) => classes[name.split('.').pop()!] },
+  fs: { usage: () => 0, quota: () => 1000000000, write() {}, append() {}, exists: () => false, move() { saved++ } },
+} })
+const { video } = await import('../src/video')
+failure = true
+assert.throws(() => video(owner as any, true, 'failed.mp4'))
+assert.equal(deleted, 1)
+assert.equal(released, 2)
+failure = false
+const movie = video(owner as any, true, 'call.mp4')
+now += 200
+movie.push(new Uint8Array(3200))
+assert.ok(movie.close())
+assert.ok(calls.includes(0) && calls.includes(1))
+assert.equal(movie.close(), false)
+assert.equal(removed, 1)
+assert.equal(deleted, 2)
+assert.equal(released, 7)
+assert.equal(saved, 1)
+console.log('PASS simulated encoder failure, two tracks, detach, file commit and idempotent cleanup')

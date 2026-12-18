@@ -65,7 +65,7 @@ function send(mic: boolean, value: number, otherThread = false) {
     thisObject: { getChannelCount: () => 1, getSampleRate: () => 48000, getAudioFormat: () => 2 },
   })
 }
-test('consented session mixes both directions, excludes muted mic and unrelated audio, stops on call change', () => {
+test('active session mixes both directions, excludes muted mic and unrelated audio, stops on call change', () => {
   const sink = attach(service as any)
   now += 10
   send(true, 1000)
@@ -99,4 +99,29 @@ test('bounded queue fails closed and absent playout times out', () => {
   now += 3100
   expect(() => fresh.read(100)).toThrow()
   fresh.close()
+})
+test('RTMP matches the player session only and never hooks the microphone', () => {
+  const sink = attach(service as any, 123)
+  expect(hooks.has('read')).toBe(false)
+  const write = hooks.get('write')!
+  const data = Buffer.alloc(640)
+  data.writeInt16LE(1122, 0)
+  data.writeInt16LE(3344, 320)
+  const packet = (id: number) => write({
+    throwable: null, returnValue: data.length,
+    args: [{ position: () => data.length, duplicate: () => ({
+      data, clear() {}, limit(n: number) { this.end = n }, position(n: number) { this.pos = n },
+    }) }],
+    thisObject: { getAudioSessionId: () => id, getChannelCount: () => 1,
+      getSampleRate: () => 16000, getAudioFormat: () => 2 },
+  })
+  now += 20
+  packet(456)
+  expect(sink.heard()).toBe(false)
+  packet(123)
+  const out = Buffer.from(sink.read(100, true))
+  expect(out.readInt16LE(0)).toBe(1122)
+  expect(out.readInt16LE(320)).toBe(3344)
+  sink.close()
+  expect(hooks.size).toBe(0)
 })
