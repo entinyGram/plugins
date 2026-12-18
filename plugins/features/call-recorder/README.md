@@ -19,7 +19,7 @@ To arm automatic audio recording, enter one private caller's numeric Telegram ID
 
 ## Compatibility and grants
 
-Requires plugin-enabled entinyGram with plugin API 1, Android 6.0 (API 23) or newer. The client declares no maximum Android version. The compile SDK is not a runtime limit. JVM hook availability, WebRTC classes, audio session routing, hardware codecs and EGL support vary by build and device.
+Requires plugin-enabled entinyGram with plugin API 1 and an enabled plugin engine. The recorder checks for API 23, but the current entinyGram plugin manager requires Android 8 (API 26) or newer. There is no declared maximum Android version. The compile SDK is not a runtime limit. JVM hook availability, WebRTC classes, audio session routing, hardware codecs and EGL support vary by build and device.
 
 - unsafe.jvm and unsafe.xposed access call components and bounded audio queues. Hooks are installed only during an active recording.
 - fs(1gb) requests up to 1 GB in the plugin directory, shared across accounts. There is no fixed session duration. Free storage and quota still limit recording.
@@ -27,6 +27,6 @@ Requires plugin-enabled entinyGram with plugin API 1, Android 6.0 (API 23) or ne
 
 ## Validation
 
-From the plugin folder run bun test tests, bun tests/session.integration.ts, bun tests/video.integration.ts, bun inu check and bun inu build. Tests use synthetic audio, time and simulated Android APIs. They do not prove device compatibility.
+From the plugin folder run bun test tests, bun tests/session.integration.ts, bun tests/video.integration.ts, bun ../../../sdk/cli/src/cli.ts check and bun ../../../sdk/cli/src/cli.ts build. Tests use synthetic audio, time and simulated Android APIs. They do not prove device compatibility.
 
-Before release, verify private calls, voice chats, RTMP, audio focus, Bluetooth, muted intervals, pause, quota exhaustion, codec fallback, orientation, synchronization, playback, uploads and unload on API 23 and newer physical devices.
+Before release, verify private calls, voice chats, RTMP, audio focus, Bluetooth, muted intervals, pause, quota exhaustion, codec fallback, orientation, synchronization, playback, uploads and unload on API 26 and newer physical devices.

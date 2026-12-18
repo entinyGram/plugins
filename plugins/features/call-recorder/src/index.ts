@@ -312,7 +312,7 @@ const page = inu.ui.settingsPage({
       items.push(inu.ui.button({ text: 'Record current call or stream', onClick: () => start() }))
       items.push(inu.ui.button({ text: 'Auto-record next private call…', onClick: arm }))
     }
-    else items.push(inu.ui.separator('Android 6 or later required'))
+    else items.push(inu.ui.separator('Current entinyGram plugins require Android 8 or later'))
     items.push(inu.ui.check({
       id: 'notice', text: 'Show saved recording notice', checked: localStorage.getItem('notice') !== 'off',
       onChange: v => localStorage.setItem('notice', v ? 'on' : 'off'),
