@@ -6,10 +6,12 @@ Date.now = () => now
 let tick: Function | undefined, page: any, closed = 0, pending = 0, active = true
 const files = new Map<string, number>()
 let quota = 1000000000, sent = 0, consent = 'positive'
+let user = 123, peer = 789, deleted = 0
+let duringDialog = () => {}
 const owner = {
   call(name: string) {
     if (name === 'getAccount') return 1
-    if (name === 'getUser') return { getField: () => 789 }
+    if (name === 'getUser') return { getField: () => peer }
     return null
   },
   getField: () => false,
@@ -33,16 +35,16 @@ Object.assign(globalThis, {
   localStorage: { getItem: () => null },
   inu: {
     jvm: { cls: () => ({ getStaticField: () => 23 }) },
-    account: () => ({ userId: 123, id: 1, isCurrent: () => true,
+    account: () => ({ userId: user, id: 1, isCurrent: () => true,
       sendMessage() { sent++; if (failNotice) throw Error() } }),
     registerSettings: (p: any) => { page = p }, onUnload() {},
     fs: {
-      exists: (p: string) => files.has(p), usage: () => [...files.values()].reduce((a,b) => a+b, 0),
+      rm: () => deleted++, exists: (p: string) => files.has(p), usage: () => [...files.values()].reduce((a,b) => a+b, 0),
       quota: () => quota, write: (p: string, data: Uint8Array) => files.set(p, data.length),
       append: (p: string, data: Uint8Array) => files.set(p, files.get(p)! + data.length),
       readdir: () => [...files.keys()], stat: (p: string) => ({ size: files.get(p) }),
     },
-    ui: { dialog: async () => consent, prompt: async () => '789', toast() {},
+    ui: { chooser: async () => 3, dialog: async () => { duringDialog(); return consent }, prompt: async () => '789', toast() {},
       button: (x: any) => x, check: (x: any) => x, separator: () => ({}),
       settingsPage: (x: any) => ({ ...x, invalidate() {} }) },
   },
@@ -89,3 +91,28 @@ active = false
 tick!()
 assert.equal(tick, undefined)
 console.log('PASS 728 seconds, split, pause, quota, cancellation, notice failure, one-shot arm and disconnect')
+
+const entry = page.items().find((i: any) => i.text?.endsWith(' s'))
+duringDialog = () => { user = 456 }
+await entry.onClick()
+assert.equal(deleted, 0)
+user = 123
+active = true
+duringDialog = () => { peer = 999 }
+await click('Record current')
+assert.equal(sent, 3)
+assert.equal(tick, undefined)
+duringDialog = () => {}
+now += 5000
+await click('Record current')
+const oldStop = page.items().find((i: any) => i.text === 'Stop and save')
+peer = 789
+tick!()
+assert.equal(tick, undefined)
+now += 5000
+await click('Record current')
+oldStop.onClick()
+assert.ok(tick)
+await click('Stop and save')
+assert.equal(tick, undefined)
+console.log('PASS account change during delete, private peer changes and stale controls')

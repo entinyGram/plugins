@@ -12,10 +12,19 @@ class Format extends J {
   constructor(public mime: string) { super() }
   getString() { return this.mime }
 }
+let delayed = 0
 class Encoder extends J {
+  ending = 0
+  signalEndOfInputStream() { this.ending = 1 }
   seq = 0
   configure() { if (failure) throw Error('codec failed') }
   dequeueOutputBuffer(info: J) {
+    if (this.ending === 1) { this.ending++; return -1 }
+    if (this.ending === 2) {
+      delayed++
+      info.fields = { flags: 4, size: 12, presentationTimeUs: 300000 }
+      return 0
+    }
     this.seq++
     if (this.seq === 1) return -2
     if (this.seq % 2 !== 0) return -1
@@ -64,6 +73,7 @@ const movie = video(owner as any, true, 'call.mp4')
 now += 200
 movie.push(new Uint8Array(3200))
 assert.ok(movie.close())
+assert.equal(delayed, 1)
 assert.ok(calls.includes(0) && calls.includes(1))
 assert.equal(movie.close(), false)
 assert.equal(removed, 1)

@@ -64,9 +64,14 @@ export function video(owner: JavaObject, stream: boolean, path: string) {
   function drain(i: number, final = false) {
     const encoder = encoders[i]
     const info = new Info()
+    let retries = final ? 10 : 0
     for (let n = 0; n < 64; n++) {
       const index = encoder.call('dequeueOutputBuffer', info, final ? 3000 : 0)
-      if (index === -1) return
+      if (index === -1) {
+        // MediaCodec may report TRY_AGAIN_LATER before returning the final frames.
+        if (retries-- > 0) continue
+        return
+      }
       if (index === -2) {
         tracks[i] = mux!.call('addTrack', encoder.call('getOutputFormat'))
         if (tracks.every(t => t >= 0)) { mux!.call('start'); started = true }
@@ -100,7 +105,7 @@ export function video(owner: JavaObject, stream: boolean, path: string) {
       attempt(() => target.sinks.call(target.remove, renderer))
       attempt(() => renderer!.call('release'))
     }
-    if (save && started) {
+    if (save && encoders.length === 2) {
       attempt(() => encoders[0].call('signalEndOfInputStream'))
       attempt(() => {
         const input = encoders[1].call('dequeueInputBuffer', 5000)

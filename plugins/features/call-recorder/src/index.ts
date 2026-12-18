@@ -20,7 +20,7 @@ type Session = {
   movie?: ReturnType<typeof video>
   total: number
   part: number
-  autoPeer?: number
+  valid: () => boolean
 }
 let live: Session | undefined
 let pending = false
@@ -139,9 +139,8 @@ function finish(reason = '') {
 function tick(s: Session) {
   if (live !== s) return
   try {
-    if (s.autoPeer && (s.owner.call('isConference') || s.owner.call('getGroupCall')
-      || Number(s.owner.call('getUser')?.getField('id')) !== s.autoPeer)) return finish()
-    if (!same(s.owner) || inu.account().userId !== s.user || (s.capture && !s.capture.active())) return finish()
+    if (!s.valid()) return finish(same(s.owner) ? 'Call or account changed.' : '')
+    if (s.capture && !s.capture.active()) return finish()
     append(s)
     if (s.capture && s.total >= s.part * 6000) {
       s.part++
@@ -167,30 +166,40 @@ async function start(auto?: Arm) {
     const withVideo = !auto && videoNext
     const stream = isStream(owner)
     if (auto && (stream || owner.call('isConference'))) return
-    const announce = !stream && !owner.call('getGroupCall') && !owner.call('isConference')
+    const group = !!owner.call('getGroupCall')
+    const conference = !!owner.call('isConference')
+    const announce = !stream && !group && !conference
     if (announce && (!Number.isSafeInteger(peerId) || peerId <= 0)) return toast('Could not identify the private call.')
+    // The service object can survive a transition to a conference.
+    const valid = () => !unloaded && same(owner) && account.isCurrent()
+      && account.userId === inu.account().userId && owner.call('getAccount') === account.id
+      && isStream(owner) === stream
+      && !!owner.call('getGroupCall') === group
+      && !!owner.call('isConference') === conference
+      && (!announce || Number(owner.call('getUser')?.getField('id')) === peerId)
     const decision = auto ? 'positive' : await inu.ui.dialog({
       title: 'Record this call?',
       message: 'Recording continues until stopped or storage runs out. ' + (withVideo ? 'Includes remote video when available. ' : 'Audio only. ')
         + (announce ? 'The other caller will receive a notice. No reply is required.' : 'Group and stream notices are not sent automatically. Inform participants before recording.'),
       positive: 'Start recording', negative: 'Cancel',
     })
-    if (decision !== 'positive' || unloaded || !same(owner) || !account.isCurrent() || inu.account().userId !== account.userId) return
+    if (decision !== 'positive' || !valid()) return
     if (announce) {
       try {
         await account.sendMessage(peerId, withVideo ? 'I am starting an audio and video recording of this call.' : 'I am starting an audio recording of this call.', { optimistic: false })
       } catch {
         return toast('Could not send the notice. Recording did not start.')
       }
-      if (unloaded || !same(owner) || !account.isCurrent() || inu.account().userId !== account.userId) return
+      if (!valid()) return
     }
     if (auto && (!match(auto, account.userId, Number(owner.call('getUser')?.getField('id')), Date.now())
       || owner.call('isConference') || owner.call('getGroupCall'))) return
     const session = stream ? await streamSession(owner) : 0
-    if (unloaded || !same(owner) || !account.isCurrent() || inu.account().userId !== account.userId) return
+    if (!valid()) return
+    if (inu.fs.quota() - inu.fs.usage() < 64000) return toast('Not enough storage to start.')
     const path = account.userId + '-' + Date.now() + '.pcm'
     if (inu.fs.exists(path)) throw Error()
-    const s: Session = { owner, user: account.userId, path, blocks: 0, heard: false, session, videoEnabled: withVideo, total: 0, part: 1, autoPeer: auto?.peer, capture: attach(owner, session) }
+    const s: Session = { owner, user: account.userId, path, blocks: 0, heard: false, session, videoEnabled: withVideo, total: 0, part: 1, valid, capture: attach(owner, session) }
     live = s
     videoNext = false
     openVideo(s)
@@ -206,9 +215,7 @@ async function start(auto?: Arm) {
 function toggle(s: Session) {
   if (live !== s) return
   try {
-    if (s.autoPeer && (s.owner.call('isConference') || s.owner.call('getGroupCall')
-      || Number(s.owner.call('getUser')?.getField('id')) !== s.autoPeer)) return finish()
-    if (!same(s.owner) || inu.account().userId !== s.user) return finish()
+    if (!s.valid()) return finish(same(s.owner) ? 'Call or account changed.' : '')
     if (s.capture) {
       s.capture.close()
       append(s, true)
@@ -225,18 +232,19 @@ function toggle(s: Session) {
 async function manage(path: string) {
   const account = inu.account()
   if (!path.startsWith(account.userId + '-') || live) return
+  const valid = () => !unloaded && !live && account.isCurrent() && account.userId === inu.account().userId
   const movie = path.endsWith('.mp4')
   const fileName = 'Call-' + path.split('-')[1].replace('.pcm', '.wav')
   try {
     const selected = await inu.ui.chooser({
       title: fileName, items: movie ? ['Save MP4 as…', 'Send to Saved Messages', 'Delete'] : ['Play', 'Save WAV as…', 'Send to Saved Messages', 'Delete'],
     })
-    if (selected == null || unloaded || live || !account.isCurrent()) return
-    if (account.userId !== inu.account().userId) return
+    if (selected == null || !valid()) return
     const choice = selected + (movie ? 1 : 0)
     if (choice === 0) return play(path)
     if (choice === 3) {
       if (await inu.ui.dialog({ title: 'Delete this local recording?', positive: 'Delete', negative: 'Cancel' }) === 'positive') {
+        if (!valid()) return
         stopPlayer()
         inu.fs.rm(path)
         page.invalidate()
@@ -246,7 +254,7 @@ async function manage(path: string) {
     if (choice === 2 && await inu.ui.dialog({
       title: 'Upload this recording to your Telegram Saved Messages?', positive: 'Upload', negative: 'Cancel',
     }) !== 'positive') return
-    if (unloaded || !account.isCurrent() || account.userId !== inu.account().userId) return
+    if (!valid()) return
     if (movie) {
       if (choice === 1) await inu.ui.saveFile({ path }, { fileName, type: 'video/mp4' })
       if (choice === 2) await account.sendMedia('me', { path }, { fileName, asDocument: true })
@@ -303,7 +311,7 @@ const page = inu.ui.settingsPage({
     if (s) return [
       inu.ui.separator(s.capture ? (s.movie ? '● Recording audio and video' : '● Recording audio') : 'Paused'),
       inu.ui.button({ text: s.capture ? 'Pause' : 'Resume', onClick: () => toggle(s) }),
-      inu.ui.button({ text: 'Stop and save', onClick: () => finish() }),
+      inu.ui.button({ text: 'Stop and save', onClick: () => { if (live === s) finish() } }),
     ]
     if (armed) return [inu.ui.button({ text: 'Cancel auto-record for ' + armed.peer, onClick: disarm })]
     const items = [inu.ui.separator('Local recordings · audio split every 5 minutes')]
