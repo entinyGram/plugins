@@ -1,3 +1,9 @@
+## 1.3.0
+
+- Add separate voice message, round video and call presets with local preview and intensity.
+- Add nine presets, tune Girl, and support Persian.
+- Preserve previous scope defaults and isolate audio history across captures.
+
 ## 1.2.0
 
 - no longer needs the entinyGram sdk plugin: nothing to install first, settings are on the plugin's own page
