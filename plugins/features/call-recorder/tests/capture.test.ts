@@ -1,0 +1,102 @@
+import { expect, test } from 'bun:test'
+
+let now = 0, muted = false, thread = '', failRead = false
+const hooks = new Map<string, Function>()
+class Handle {
+  call(name: string, ...args: any[]) { return (this as any)[name](...args) }
+}
+class Atomic extends Handle {
+  value = false
+  get() { return this.value }
+  set(v: boolean) { this.value = v }
+}
+class Queue extends Handle {
+  items: any[] = []
+  offer(x: unknown) { this.items.push(x); return true }
+  poll() { return this.items.shift() ?? null }
+}
+class Frame extends Handle {
+  buf = Buffer.alloc(1940)
+  i = 0
+  clear() { this.i = 0 }
+  putInt(n: number) { this.i = this.buf.writeInt32BE(n, this.i) }
+  putLong(n: number) { this.i = this.buf.writeBigInt64BE(BigInt(n), this.i) }
+  put(src: any) { this.buf.set(src.data.subarray(src.pos, src.end), this.i) }
+  flip() {}
+  array() { return this.buf.slice() }
+}
+class Service extends Handle {
+  equals(other: unknown) { return this === other }
+  isMicMute() { return muted }
+  getCallState() { return 3 }
+  isHangingUp() { return false }
+}
+let service = new Service()
+const classes: Record<string, any> = {
+  VoIPService: { getStaticField: () => 3, getSharedInstance: () => service, callStatic: () => service },
+  SystemClock: { callStatic: () => now, elapsedRealtime: () => now },
+  Thread: { currentThread: () => ({ getName: () => thread }) },
+  ByteBuffer: { callStatic: () => new Frame() },
+  ArrayBlockingQueue: Queue,
+  AtomicBoolean: Atomic,
+}
+;(globalThis as any).inu = {
+  jvm: { cls: (name: string) => classes[name.split('.').pop()!] ?? { getDeclaredMethod: (s: string) => s.split('(')[0] } },
+  xposed: {
+    routine: (fn: Function) => fn,
+    hookMethod(name: string, opts: any) {
+      if (failRead && name === 'read') throw Error('unsupported')
+      hooks.set(name, opts.after)
+      return () => hooks.delete(name)
+    },
+  },
+}
+const { attach } = await import('../src/capture')
+function send(mic: boolean, value: number, otherThread = false) {
+  thread = otherThread ? 'music' : mic ? 'AudioRecordJavaThread' : 'AudioTrackJavaThread'
+  const data = Buffer.alloc(960)
+  for (let i = 0; i < 960; i += 2) data.writeInt16LE(value, i)
+  const src = {
+    position: () => 960,
+    duplicate: () => ({ data, clear() {}, limit(n: number) { this.end = n }, position(n: number) { this.pos = n } }),
+  }
+  hooks.get(mic ? 'read' : 'write')!({
+    throwable: null, returnValue: 960, args: [src],
+    thisObject: { getChannelCount: () => 1, getSampleRate: () => 48000, getAudioFormat: () => 2 },
+  })
+}
+test('consented session mixes both directions, excludes muted mic and unrelated audio, stops on call change', () => {
+  const sink = attach(service as any)
+  now += 10
+  send(true, 1000)
+  send(false, 2500)
+  muted = true
+  now += 10
+  send(true, 5000)
+  send(false, 2500)
+  now += 10
+  send(false, 5000, true)
+  const out = Buffer.from(sink.read(100, true))
+  expect([0, 320, 640].map(i => out.readInt16LE(i))).toEqual([3500, 2500, 0])
+  service = new Service()
+  send(false, 100)
+  expect(sink.active()).toBe(false)
+  sink.close()
+  expect(hooks.size).toBe(0)
+})
+test('unavailable microphone hook rolls back the playout hook', () => {
+  failRead = true
+  expect(() => attach(service as any)).toThrow()
+  expect(hooks.size).toBe(0)
+  failRead = false
+})
+test('bounded queue fails closed and absent playout times out', () => {
+  const sink = attach(service as any)
+  for (let i = 0; i < 65; i++) send(false, 1)
+  expect(() => sink.read(100)).toThrow()
+  sink.close()
+  const fresh = attach(service as any)
+  now += 3100
+  expect(() => fresh.read(100)).toThrow()
+  fresh.close()
+})
