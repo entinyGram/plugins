@@ -16,13 +16,21 @@ Leave the time field blank for all day. A window like `23:00-06:00` includes
 Wi-Fi check includes Ethernet. Rules apply **before each start**. A transfer
 already running can continue on mobile data even after pause or clear.
 
-Each signed-in account has an independent session queue. One file at a time
+Each signed-in account has an independent persistent queue. One file at a time
 goes to Telegram's cache through the built-in media API. Duplicate document
 IDs, cached files, expiring media and unsupported media types are skipped.
-Failed items are counted and can be selected again. There is no automatic
-retry, exact alarm, background worker or persistent list. Android can delay
-the next check or discard the queue when it stops the app. Only the enable
-switch persists. Logout, disable and unload discard pending work.
+Failed items are counted and can be selected again. The plugin stores account, chat, message and document IDs with queue rules
+in plugin-private localStorage. It stores no message text or attachments.
+On restart it checks the account, resolves each message locally or through
+Telegram, verifies the document and skips completed files. Interrupted items
+return to the front. Telegram decides whether to reuse partial data.
+A temporary lookup error delays the next check by 30 seconds.
+
+The app must be running to process the queue. There is no background worker
+or alarm. Clear removes pending and interrupted work from storage. Logout,
+turning off the in-plugin switch and uninstalling also remove saved work.
+The plugin storage quota is 1 MB. If saving fails, a warning appears and
+that account's queue remains in memory only.
 
 ## Requirements
 

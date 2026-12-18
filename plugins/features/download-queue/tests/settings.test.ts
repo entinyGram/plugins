@@ -11,7 +11,7 @@ test('opt-in, draft cancellation, per-account rules, logout and disable', async 
   let prompt = '۲۳:۰۰-۰۶:۰۰'
   const identity = (item: any) => item
   Object.assign(globalThis, {
-    localStorage: { getItem() {}, setItem() {} },
+    localStorage: { getItem() {}, setItem() {}, clear() {}, removeItem() {} },
     inu: {
       jvm: { cls: () => ({}) }, icons: { common: identity },
       android: { addNotificationCenterDelegate: (obj: any) => { logout = obj.appDidLogout } },
@@ -27,7 +27,7 @@ test('opt-in, draft cancellation, per-account rules, logout and disable', async 
     },
   })
   await import('../src/index')
-  const message = { id: 2, mediaType: 'document', media: { _: 'messageMediaDocument' }, document: { _: 'document', id: '32' } }
+  const message = { id: 2, mediaType: 'document', dialogId: 123, media: { _: 'messageMediaDocument' }, document: { _: 'document', id: '32' } }
   const ctx = { account: accounts[0], messages: [message, message] }
   const item = (id: string, p = settings) => p.items().find((i: any) => i.id === id)
   expect(action.visible(ctx)).toBe(false)

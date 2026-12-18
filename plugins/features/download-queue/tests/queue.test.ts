@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { key, parseWindow, Queue, within } from '../src/queue'
 
 function file(id: string, mediaType = 'document', ttl = 0) {
-  return { id: 1, mediaType, media: { _: 'messageMediaDocument', ttl_seconds: ttl },
+  return { id: 1, mediaType, dialogId: 123, media: { _: 'messageMediaDocument', ttl_seconds: ttl },
     document: { _: 'document', id } } as inu.Message
 }
 

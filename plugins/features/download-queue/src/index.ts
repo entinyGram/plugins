@@ -1,3 +1,4 @@
+import { decode, storageKey } from './storage.js'
 import { t } from './i18n.js'
 import { key, parseWindow, Queue } from './queue.js'
 
@@ -10,6 +11,7 @@ let enabled = localStorage.getItem('enabled') === '1'
 function remove(slot: number) {
   queues.get(slot)?.dispose()
   queues.delete(slot)
+  localStorage.removeItem(storageKey(slot))
 }
 
 function reset() {
@@ -26,7 +28,8 @@ function queue(account: inu.Account): Queue {
   const slot = account.id
   const previous = queues.get(slot)
   if (previous && valid(previous)) return previous
-  remove(slot)
+  if (previous) remove(slot)
+  const name = storageKey(slot)
   const q: Queue = new Queue(account, {
     current: () => valid(q),
     minute: () => {
@@ -35,9 +38,24 @@ function queue(account: inu.Account): Queue {
     },
     wifi: () => app.callStatic('isConnectedToWiFi') === true,
     loading: name => loader.callStatic('getInstance', slot).call('isLoadingFile', name),
+    save: snapshot => {
+      try {
+        localStorage.setItem(name, JSON.stringify(snapshot))
+      } catch {
+        // Never replay an older list after a clear or a quota failure.
+        localStorage.removeItem(name)
+        inu.ui.toast(t('storageError'))
+      }
+    },
     changed: () => { settings.invalidate(); selectionPage?.invalidate() },
   })
   queues.set(slot, q)
+  const raw = localStorage.getItem(name)
+  if (raw) {
+    const saved = decode(raw, account.userId)
+    if (saved) q.restore(saved)
+    else localStorage.removeItem(name)
+  }
   return q
 }
 
@@ -109,7 +127,10 @@ const settings = inu.ui.settingsPage({
         onChange: value => {
           enabled = value
           localStorage.setItem('enabled', value ? '1' : '0')
-          if (!enabled) reset()
+          if (!enabled) {
+            reset()
+            for (const account of inu.accounts()) localStorage.removeItem(storageKey(account.id))
+          }
           settings.invalidate()
         },
       }),
@@ -148,9 +169,25 @@ inu.android.addNotificationCenterDelegate({ appDidLogout: slot => {
   selectionPage?.invalidate()
   settings.invalidate()
 } })
+function restoreAccounts() {
+  if (!enabled) return
+  const accounts = inu.accounts()
+  for (let i = localStorage.length - 1; i >= 0; i--) {
+    const name = localStorage.key(i)
+    if (name?.startsWith('queue.v1.') && !accounts.some(a => storageKey(a.id) === name))
+      localStorage.removeItem(name)
+  }
+  for (const account of accounts) queue(account)
+}
+
 inu.onAccountsChanged(() => {
   for (const [slot, q] of queues) if (!valid(q)) remove(slot)
+  restoreAccounts()
   settings.invalidate()
   selectionPage?.invalidate()
 })
-inu.onUnload(reset)
+inu.onUnload(() => {
+  for (const q of queues.values()) q.dispose()
+  queues.clear()
+})
+restoreAccounts()

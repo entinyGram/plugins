@@ -1,3 +1,5 @@
+import type { Ref, Snapshot } from './storage.js'
+
 export type Window = { start: number, end: number, text: string }
 
 export function parseWindow(value: string): Window | null {
@@ -15,7 +17,7 @@ export function within({ start, end }: Window, minute: number) {
 }
 
 export function key(message: inu.Message): string | null {
-  if (message.mediaType !== 'document' && message.mediaType !== 'music') return null
+  if (!message.dialogId || (message.mediaType !== 'document' && message.mediaType !== 'music')) return null
   const media = message.media
   const doc = message.document
   if (media?._ !== 'messageMediaDocument' || media.ttl_seconds || doc?._ !== 'document'
@@ -29,10 +31,14 @@ export interface Host {
   wifi: () => boolean
   loading: (name: string) => boolean
   changed: () => void
+  save?: (snapshot: Snapshot) => void
 }
 
 export class Queue {
-  pending = new Map<string, inu.Message>()
+  pending = new Map<string, Ref>()
+  private live = new Map<string, inu.Message>()
+  private inFlight?: Ref
+  private resolving = false
   active: string | null = null
   paused = false
   wifiOnly = true
@@ -43,17 +49,40 @@ export class Queue {
 
   constructor(readonly account: inu.Account, private host: Host) {}
 
+  restore(snapshot: Snapshot) {
+    if (snapshot.user !== this.account.userId || this.disposed) return
+    this.paused = snapshot.paused
+    this.wifiOnly = snapshot.wifiOnly
+    this.hours = parseWindow(snapshot.hours)!
+    for (const ref of snapshot.files) this.pending.set(ref.document, ref)
+    this.refresh(0, false)
+  }
+
+  private persist() {
+    if (!this.host.save) return
+    const files = [...this.pending.values()]
+    if (this.inFlight) files.unshift(this.inFlight)
+    this.host.save({
+      user: this.account.userId, paused: this.paused, wifiOnly: this.wifiOnly,
+      hours: this.hours.text, files,
+    })
+  }
+
   add(messages: readonly inu.Message[]) {
     if (this.disposed || !this.host.current()) return
     for (const message of messages) {
       const id = key(message)
-      if (id && id !== this.active) this.pending.set(id, message)
+      if (!id || id === this.active || !message.dialogId) continue
+      this.pending.set(id, { dialog: message.dialogId, message: message.id, document: id })
+      this.live.set(id, message)
     }
     this.refresh()
   }
 
   clear() {
     this.pending.clear()
+    this.live.clear()
+    this.inFlight = undefined
     this.failed = 0
     this.refresh()
   }
@@ -61,15 +90,18 @@ export class Queue {
   dispose() {
     this.disposed = true
     this.pending.clear()
+    this.live.clear()
+    this.inFlight = undefined
     clearTimeout(this.timer)
   }
 
   // A transfer already handed to Telegram owns its lifecycle. Keep the
   // active marker through pause/clear so new batches cannot overtake it.
-  refresh(delay = 0) {
+  refresh(delay = 0, save = true) {
     clearTimeout(this.timer)
     if (this.disposed) return
-    if (!this.paused && !this.active && this.pending.size)
+    if (save) this.persist()
+    if (!this.paused && !this.active && !this.resolving && this.pending.size)
       this.timer = setTimeout(() => this.tick(), delay)
     this.host.changed()
   }
@@ -82,26 +114,33 @@ export class Queue {
     }
     try {
       if (!within(this.hours, this.host.minute()) || (this.wifiOnly && !this.host.wifi())) {
-        this.refresh(30000)
+        this.refresh(30000, false)
         return
       }
     } catch {
       // Fail closed on network or clock bridge errors.
-      this.refresh(30000)
+      this.refresh(30000, false)
       return
     }
-    const [id, message] = this.pending.entries().next().value!
+    const [id, ref] = this.pending.entries().next().value!
+    const message = this.live.get(id)
+    if (!message) {
+      void this.resolve(ref)
+      return
+    }
     let started = false
     try {
       const file = this.account.getMessageFile(message)
       if (!file?.exists && key(message) === id) {
         const name = file?.path.split('/').pop()
         if (name && this.host.loading(name)) {
-          this.refresh(3000)
+          this.refresh(3000, false)
           return
         }
         this.pending.delete(id)
+        this.live.delete(id)
         this.active = id
+        this.inFlight = ref
         this.account.downloadMediaToFile(message).then(
           () => this.finish(false),
           () => this.finish(true),
@@ -115,13 +154,41 @@ export class Queue {
       this.host.changed()
       return
     }
+    this.inFlight = undefined
     this.active = null
     this.pending.delete(id)
+    this.live.delete(id)
     this.refresh(16)
+  }
+
+  // Resolve only the head, after network/time checks. A lookup can outlive
+  // clear, logout or a replacement of the same document from another chat.
+  private async resolve(ref: Ref) {
+    this.resolving = true
+    let retry = false
+    const same = () => !this.disposed && this.host.current() && this.pending.get(ref.document) === ref
+    try {
+      const message = this.account.getMessagesCached(ref.dialog, ref.message)
+        ?? await this.account.getMessages(ref.dialog, ref.message)
+      if (!same()) return
+      if (message && message.id === ref.message && message.dialogId === ref.dialog && key(message) === ref.document) {
+        this.live.set(ref.document, message)
+      } else {
+        this.pending.delete(ref.document)
+        this.failed++
+        this.persist()
+      }
+    } catch {
+      retry = same()
+    } finally {
+      this.resolving = false
+      this.refresh(retry ? 30000 : 0, false)
+    }
   }
 
   private finish(failed: boolean) {
     if (this.disposed) return
+    this.inFlight = undefined
     this.active = null
     if (failed) this.failed++
     this.refresh()
