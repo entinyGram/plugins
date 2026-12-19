@@ -2,15 +2,26 @@ import { Packetizer } from './stream.js'
 import { block, mix } from './audio.js'
 
 const cls = inu.jvm.cls
-const Service: any = cls('org.telegram.messenger.voip.VoIPService')
-const Clock: any = cls('android.os.SystemClock')
-const Thread: any = cls('java.lang.Thread')
-const BufferClass = cls('java.nio.ByteBuffer')
-const Queue = cls('java.util.concurrent.ArrayBlockingQueue')
-const Atomic = cls('java.util.concurrent.atomic.AtomicBoolean')
-const established = Service.getStaticField('STATE_ESTABLISHED')
+export let setupFailed = false
+function resolve<T>(get: () => T): T {
+  try {
+    return get()
+  } catch {
+    setupFailed = true
+    return null as T
+  }
+}
+const Service: any = resolve(() => cls('org.telegram.messenger.voip.VoIPService'))
+const Clock: any = resolve(() => cls('android.os.SystemClock'))
+const Thread: any = resolve(() => cls('java.lang.Thread'))
+const BufferClass: any = resolve(() => cls('java.nio.ByteBuffer'))
+const Queue: any = resolve(() => cls('java.util.concurrent.ArrayBlockingQueue'))
+const Atomic: any = resolve(() => cls('java.util.concurrent.atomic.AtomicBoolean'))
+const established: any = resolve(() => Service.getStaticField('STATE_ESTABLISHED'))
 
+if (established == null) setupFailed = true
 export function current(): JavaObject | null {
+  if (setupFailed) return null
   const call = Service.callStatic('getSharedInstance')
   return call && call.call('getCallState') === established && !call.call('isHangingUp') ? call : null
 }
@@ -20,13 +31,15 @@ export function same(call: JavaObject) {
   return live !== null && call.call('equals', live)
 }
 
-export function attach(call: JavaObject, session = 0) {
+export function attach(call: JavaObject, session = 0, boost = false) {
   const stream = session > 0
+  const levels = { remote: 1, mic: 1, boost: boost && !stream }
+  const depth = stream ? 64 : 256
   const owner: any = call
   const running: any = new Atomic(false)
   const failed: any = new Atomic(false)
   const off: Array<() => void> = []
-  const start = Number(Clock.callStatic('elapsedRealtime'))
+  let start: number
   let cursor = 0
   let heard = false
   let lastRemote = 0
@@ -34,10 +47,9 @@ export function attach(call: JavaObject, session = 0) {
     const thread = mic ? 'AudioRecordJavaThread' : 'AudioTrackJavaThread'
     const capacity = stream ? 32768 : 1920
     const packets = new Packetizer()
-    const free: any = new Queue(64)
-    const ready: any = new Queue(64)
-    for (let n = 0; n < 64; n++)
-      free.call('offer', BufferClass.callStatic('allocate', capacity + 20))
+    const free: any = new Queue(depth)
+    const ready: any = new Queue(depth)
+    for (let n = 0; n < depth; n++) free.call('offer', BufferClass.callStatic('allocate', capacity + 20))
     // Only copy completed I/O. Never change the caller's position or do disk I/O here.
     const copy = inu.xposed.routine((ctx) => {
       if (!running.get() || ctx.throwable !== null || ctx.returnValue <= 0) return
@@ -53,7 +65,11 @@ export function attach(call: JavaObject, session = 0) {
         const length = ctx.returnValue
         const channels = ctx.thisObject.getChannelCount()
         const rate = ctx.thisObject.getSampleRate()
-        if (ctx.thisObject.getAudioFormat() !== 2 || length > capacity || (!stream && length * 100 !== rate * channels * 2)) {
+        if (
+          ctx.thisObject.getAudioFormat() !== 2 ||
+          length > capacity ||
+          (!stream && length * 100 !== rate * channels * 2)
+        ) {
           failed.set(true)
           return
         }
@@ -87,7 +103,7 @@ export function attach(call: JavaObject, session = 0) {
     return {
       frames,
       drain(final: boolean) {
-        for (let i = 0; i < 64; i++) {
+        for (let i = 0; i < depth; i++) {
           const frame = ready.call('poll')
           if (!frame) break
           try {
@@ -100,11 +116,14 @@ export function attach(call: JavaObject, session = 0) {
             const size = meta.getInt32(16)
             const batch = packets.push(data.subarray(20, 20 + size), rate, channels)
             const first = Math.max(next, tick - batch.length + 1, cursor)
-            if (first - tick > 100 || frames.size + batch.length > 150) throw Error('Audio clock drift')
+            if (first - tick > 100 || frames.size + batch.length > 320) throw Error('Audio clock drift')
             for (const pcm of batch) {
               next = Math.max(next, first)
               frames.set(next++, pcm)
-              if (!mic) { heard = true; lastRemote = tick }
+              if (!mic) {
+                heard = true
+                lastRemote = tick
+              }
             }
           } finally {
             free.call('offer', frame)
@@ -126,19 +145,24 @@ export function attach(call: JavaObject, session = 0) {
   function close() {
     running.call('set', false)
     for (const remove of off.splice(0)) {
-      try { remove() } catch { console.warn('Could not detach inactive audio hook') }
+      try {
+        remove()
+      } catch {
+        console.warn('Could not detach inactive audio hook')
+      }
     }
   }
   try {
     const remote = lane(false)
     const local = stream ? undefined : lane(true)
+    start = Number(Clock.callStatic('elapsedRealtime'))
     running.call('set', true)
     return {
       close,
       active: () => running.call('get') && same(call),
       heard: () => heard,
       read(max: number, final = false) {
-        if (failed.call('get')) throw Error('Audio capture interrupted')
+        if (failed.call('get')) throw Error('Audio hook failed or queue full')
         const buffered = Math.max(remote.drain(final), local?.drain(final) ?? 0)
         const elapsed = Number(Clock.callStatic('elapsedRealtime')) - start
         if (!final && elapsed - lastRemote * 10 > 3000) throw Error('No matching playout')
@@ -150,7 +174,7 @@ export function attach(call: JavaObject, session = 0) {
         const out = new Uint8Array(count * block)
         const view = new DataView(out.buffer)
         for (let i = 0; i < count; i++, cursor++) {
-          mix(view, i, remote.frames.get(cursor), local?.frames.get(cursor))
+          mix(view, i, remote.frames.get(cursor), local?.frames.get(cursor), levels)
           remote.frames.delete(cursor)
           local?.frames.delete(cursor)
         }

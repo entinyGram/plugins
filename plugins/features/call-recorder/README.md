@@ -4,6 +4,11 @@ Experimental standalone implementation of parts of [entinyGram/android#136](http
 
 ## Recording
 
+- Open the recorder from the main menu or chat actions where supported. Test local notifications and check elapsed time, bytes and the last result in settings.
+- Buffer more call audio during scheduling delays and report interrupted recordings with the amount saved.
+- Boost both voices by default for new calls. Smooth gain independently for the microphone and remote audio up to 3× and limit combined peaks. Disable the switch for the original mix. RTMP stays unchanged.
+- On Android 10+ export WAV directly to Download/Call recorder when the host save dialog is unavailable. A separate louder export applies up to 4× gain to a copy. Both options leave the local recording intact. Downloads are shared storage.
+
 Open Settings → Plugins → Call recorder on the calling account. Minimize the call UI if needed. Start manually during an established call, voice chat or RTMP broadcast. Optionally select remote video before starting. Use the same page to pause, resume or stop.
 
 In a private call the plugin sends a recording notice to the other caller before attaching the hooks. No reply is requested or awaited. If sending fails, recording does not start. Group and broadcast notices are manual. Inform participants and obtain any necessary permission before recording. The app shows a local start toast, periodic reminders and an active status on the settings page.

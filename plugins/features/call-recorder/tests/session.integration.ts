@@ -22,7 +22,7 @@ const owner = {
   },
 }
 mock.module('../src/capture.js', () => ({
-  current: () => active ? owner : null, same: () => active,
+  setupFailed:false, current: () => active ? owner : null, same: () => active,
   attach: (_: unknown, id: number) => ({
     id: activeSession = id,
     close: () => closed++, heard: () => true, active: () => active,
@@ -45,7 +45,7 @@ Object.assign(globalThis, {
   setInterval: (f: Function) => { tick = f; return 42 },
   clearInterval: (id: number) => { if (id === 42) tick = undefined },
   localStorage: { getItem: () => null },
-  inu: {
+  inu: { xposed:{hookMethod(){}},
     jvm: { cls: (name: string) => name === 'android.media.AudioTrack' ? Playback : ({ getStaticField: () => 26 }), runnable: (f: Function) => f },
     account: () => ({ userId: user, id: 1, isCurrent: () => true,
       sendMessage() { sent++; if (failNotice) throw Error() } }),
@@ -79,6 +79,7 @@ tick!()
 assert.equal(pending, 72800)
 await click('Resume')
 quota = 72800 * 320 + 20000
+now += 2100
 tick!()
 assert.equal(tick, undefined)
 assert.equal(closed, 2)

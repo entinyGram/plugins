@@ -92,7 +92,7 @@ test('unavailable microphone hook rolls back the playout hook', () => {
 })
 test('bounded queue fails closed and absent playout times out', () => {
   const sink = attach(service as any)
-  for (let i = 0; i < 65; i++) send(false, 1)
+  for (let i = 0; i < 257; i++) send(false, 1)
   expect(() => sink.read(100)).toThrow()
   sink.close()
   const fresh = attach(service as any)

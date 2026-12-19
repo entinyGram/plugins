@@ -1,3 +1,10 @@
+# 0.2.8 (changes since 0.2.1)
+
+- Open the recorder from the main menu or chat actions where supported. Test local notifications and check elapsed time, bytes and the last result in settings.
+- Buffer more call audio during scheduling delays and report interrupted recordings with the amount saved.
+- Boost both voices by default for new calls. Smooth gain independently for the microphone and remote audio up to 3× and limit combined peaks. Disable the switch for the original mix. RTMP stays unchanged.
+- On Android 10+ export WAV directly to Download/Call recorder when the host save dialog is unavailable. A separate louder export applies up to 4× gain to a copy. Both options leave the local recording intact. Downloads are shared storage.
+
 # 0.2.1
 
 - Preserve buffered audio on stop and refresh the RTMP session after a pause.
