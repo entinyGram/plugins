@@ -1,0 +1,35 @@
+# 0.3.0 (experimental)
+
+- Add four private-call video layouts, persistent manual settings and three quality presets.
+- Use one audio clock and MP4 across pauses. Keep PCM recovery parts on failure.
+- Retry video sources, refresh active RTMP audio sessions and offer a separate stream limiter.
+- Recording still sends no notice or message to the other caller. Only local toasts, notifications and settings status are shown.
+- Device testing pending. Automatic mode remains audio only.
+
+# 0.2.9 (changes since 0.2.8)
+
+- Remove the automatic recording notice to the private call peer. Recording no longer sends any message and no longer aborts on notice failures. Update the dialogs, README and tests accordingly.
+
+# 0.2.8 (changes since 0.2.1)
+
+- Open the recorder from the main menu or chat actions where supported. Test local notifications and check elapsed time, bytes and the last result in settings.
+- Buffer more call audio during scheduling delays and report interrupted recordings with the amount saved.
+- Boost both voices by default for new calls. Smooth gain independently for the microphone and remote audio up to 3× and limit combined peaks. Disable the switch for the original mix. RTMP stays unchanged.
+- On Android 10+ export WAV directly to Download/Call recorder when the host save dialog is unavailable. A separate louder export applies up to 4× gain to a copy. Both options leave the local recording intact. Downloads are shared storage.
+
+# 0.2.1
+
+- Preserve buffered audio on stop and refresh the RTMP session after a pause.
+- Keep initial codec frames until both tracks are ready and retry transient AAC backpressure.
+- Stop stalled playback and avoid stale controls affecting later sessions.
+
+# 0.2.0
+
+- Record continuously across five-minute audio parts and optionally mux remote video and AAC into MP4.
+- Bind RTMP capture to the player audio session.
+- Add expiring one-shot automatic recording for a selected private caller. Send a notice without waiting for a reply.
+
+# 0.1.0
+
+- Add manual call audio recording with per-session consent and pause/resume.
+- Store audio locally with playback, WAV export and optional Saved Messages upload.
