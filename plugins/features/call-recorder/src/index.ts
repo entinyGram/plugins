@@ -15,6 +15,7 @@ type Session = {
   capture?: ReturnType<typeof attach>
   timer?: number
   heard: boolean
+  resuming?: boolean
   session: number
   videoEnabled: boolean
   movie?: ReturnType<typeof video>
@@ -46,13 +47,18 @@ function play(path: string) {
     header(pcm.length)
     const track = new (inu.jvm.cls('android.media.AudioTrack'))(3, 16000, 4, 2, 16000, 1)
     player = track
-    let pos = 0
+    let pos = 0, stalls = 0, lastHead = -1
     track.call('play')
     playTimer = setInterval(() => {
       try {
+        if (player !== track) return
         if (inu.account().userId !== Number(path.split('-')[0]) || current()) return stopPlayer()
+        const head = track.call('getPlaybackHeadPosition')
+        stalls = head === lastHead ? stalls + 1 : 0
+        if (stalls >= 50) throw Error('Playback stalled')
+        lastHead = head
         if (pos === pcm.length) {
-          if (track.call('getPlaybackHeadPosition') >= pos / 2) stopPlayer()
+          if (head >= pos / 2) stopPlayer()
         } else {
           const chunk = pcm.slice(pos, pos + 6400)
           const n = track.call('write([BIII)I', chunk, 0, chunk.length, 1)
@@ -212,8 +218,8 @@ async function start(auto?: Arm) {
   } finally { pending = false }
 }
 
-function toggle(s: Session) {
-  if (live !== s) return
+async function toggle(s: Session) {
+  if (live !== s || s.resuming) return
   try {
     if (!s.valid()) return finish(same(s.owner) ? 'Call or account changed.' : '')
     if (s.capture) {
@@ -222,11 +228,20 @@ function toggle(s: Session) {
       s.capture = undefined
       detachVideo(s)
     } else {
+      if (s.session > 0) {
+        s.resuming = true
+        const id = await streamSession(s.owner)
+        if (live !== s) return
+        if (!s.valid()) return finish('Call or account changed.')
+        s.session = id
+      }
       s.capture = attach(s.owner, s.session)
       openVideo(s)
     }
     page.invalidate()
-  } catch { finish('Cannot continue recording.') }
+  } catch {
+    if (live === s) finish('Cannot continue recording.')
+  } finally { s.resuming = false }
 }
 
 async function manage(path: string) {

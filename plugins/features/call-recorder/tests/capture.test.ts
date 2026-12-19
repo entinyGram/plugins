@@ -125,3 +125,12 @@ test('RTMP matches the player session only and never hooks the microphone', () =
   sink.close()
   expect(hooks.size).toBe(0)
 })
+test('stopping within a clock tick preserves buffered samples', () => {
+  const sink = attach(service as any)
+  send(false, 712)
+  send(false, 713)
+  sink.close()
+  const out = Buffer.from(sink.read(300, true))
+  expect(out.length).toBe(640)
+  expect(out.readInt16LE(320)).toBe(713)
+})

@@ -86,7 +86,7 @@ export function attach(call: JavaObject, session = 0) {
     let next = 0
     return {
       frames,
-      drain() {
+      drain(final: boolean) {
         for (let i = 0; i < 64; i++) {
           const frame = ready.call('poll')
           if (!frame) break
@@ -110,6 +110,15 @@ export function attach(call: JavaObject, session = 0) {
             free.call('offer', frame)
           }
         }
+        if (final) {
+          const tail = packets.flush()
+          if (tail) {
+            next = Math.max(cursor, next)
+            frames.set(next++, tail)
+            if (!mic) heard = true
+          }
+        }
+        return next
       },
     }
   }
@@ -130,13 +139,14 @@ export function attach(call: JavaObject, session = 0) {
       heard: () => heard,
       read(max: number, final = false) {
         if (failed.call('get')) throw Error('Audio capture interrupted')
-        remote.drain()
-        local?.drain()
+        const buffered = Math.max(remote.drain(final), local?.drain(final) ?? 0)
         const elapsed = Number(Clock.callStatic('elapsedRealtime')) - start
-        if (elapsed - lastRemote * 10 > 3000) throw Error('No matching playout')
-        const end = Math.floor(elapsed / 10) - (final ? 0 : 10)
+        if (!final && elapsed - lastRemote * 10 > 3000) throw Error('No matching playout')
+        const due = Math.floor(elapsed / 10) - 10
+        if (!final && due - cursor > 300) throw Error('Audio worker stalled')
+        // At stop, include queued frames even if the device delivered them in a burst.
+        const end = final ? Math.max(buffered, Math.min(cursor + 300, due + 10)) : due
         const count = Math.max(0, Math.min(end - cursor, max))
-        if (count > 300) throw Error('Audio worker stalled')
         const out = new Uint8Array(count * block)
         const view = new DataView(out.buffer)
         for (let i = 0; i < count; i++, cursor++) {

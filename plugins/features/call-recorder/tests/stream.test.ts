@@ -25,3 +25,11 @@ test('armed private session cannot follow another account or caller or start aft
   expect(match(a, 12, 456, 4000)).toBe(false)
   expect(match(a, 13, 123, 4000)).toBe(false)
 })
+test('final short RTMP write is padded once, ignoring incomplete samples', () => {
+  const p = new Packetizer()
+  p.push(Uint8Array.of(42, 0, 77), 16000, 1)
+  const frame = p.flush()!
+  expect(frame[0]).toBe(42)
+  expect(frame[1]).toBe(0)
+  expect(p.flush()).toBeUndefined()
+})

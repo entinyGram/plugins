@@ -12,7 +12,7 @@ class Format extends J {
   constructor(public mime: string) { super() }
   getString() { return this.mime }
 }
-let delayed = 0
+let delayed = 0, busy = true, earlyRelease = 0, muxReady = false
 class Encoder extends J {
   ending = 0
   signalEndOfInputStream() { this.ending = 1 }
@@ -32,14 +32,18 @@ class Encoder extends J {
     return 0
   }
   createInputSurface() { return new J() }
-  dequeueInputBuffer() { return 1 }
+  releaseOutputBuffer() { if (!muxReady) earlyRelease++ }
+  dequeueInputBuffer() {
+    if (busy) { busy = false; return -1 }
+    return 1
+  }
   getInputBuffer() { return new class extends J { remaining() { return 2048 } }() }
 }
 class Mux extends J {
   started = false
   track = 0
   addTrack() { return this.track++ }
-  start() { assert.equal(this.track, 2); this.started = true }
+  start() { assert.equal(this.track, 2); this.started = true; muxReady = true }
   writeSampleData(i: number) { assert.ok(this.started); calls.push(i) }
 }
 class File extends J {
@@ -72,6 +76,8 @@ failure = false
 const movie = video(owner as any, true, 'call.mp4')
 now += 200
 movie.push(new Uint8Array(3200))
+assert.equal(earlyRelease, 0)
+assert.equal(busy, false)
 assert.ok(movie.close())
 assert.equal(delayed, 1)
 assert.ok(calls.includes(0) && calls.includes(1))

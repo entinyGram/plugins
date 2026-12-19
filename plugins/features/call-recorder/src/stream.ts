@@ -4,13 +4,23 @@ import { decode } from './audio.js'
 // across writes, including splits midway through a sample.
 export class Packetizer {
   private rest = new Uint8Array(0)
-  private format = ''
+  private rate = 0
+  private channels = 0
+  flush() {
+    const rest = this.rest
+    this.rest = new Uint8Array(0)
+    if (!this.channels || rest.length < this.channels * 2) return
+    const padded = new Uint8Array(this.rate * this.channels / 50)
+    padded.set(rest.subarray(0, rest.length - rest.length % (this.channels * 2)))
+    return decode(padded, this.rate, this.channels)
+  }
+
   push(bytes: Uint8Array, rate: number, channels: number) {
     if (![8000, 16000, 32000, 44100, 48000].includes(rate) || ![1, 2].includes(channels))
       throw Error('Unsupported stream layout')
-    const key = rate + '/' + channels
-    if (this.format !== key) this.rest = new Uint8Array(0)
-    this.format = key
+    if (rate !== this.rate || channels !== this.channels) this.rest = new Uint8Array(0)
+    this.rate = rate
+    this.channels = channels
     const data = new Uint8Array(this.rest.length + bytes.length)
     data.set(this.rest)
     data.set(bytes, this.rest.length)

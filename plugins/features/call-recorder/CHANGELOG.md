@@ -1,3 +1,9 @@
+# 0.2.1
+
+- Preserve buffered audio on stop and refresh the RTMP session after a pause.
+- Keep initial codec frames until both tracks are ready and retry transient AAC backpressure.
+- Stop stalled playback and avoid stale controls affecting later sessions.
+
 # 0.2.0
 
 - Record continuously across five-minute audio parts and optionally mux remote video and AAC into MP4.

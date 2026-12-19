@@ -62,6 +62,8 @@ export function video(owner: JavaObject, stream: boolean, path: string) {
   let origin = 0, samples = 0, firstVideo = -1, offset = 0
 
   function drain(i: number, final = false) {
+    // Keep the first keyframe in the codec until the muxer has both formats.
+    if (!started && tracks[i] >= 0) return
     const encoder = encoders[i]
     const info = new Info()
     let retries = final ? 10 : 0
@@ -75,6 +77,7 @@ export function video(owner: JavaObject, stream: boolean, path: string) {
       if (index === -2) {
         tracks[i] = mux!.call('addTrack', encoder.call('getOutputFormat'))
         if (tracks.every(t => t >= 0)) { mux!.call('start'); started = true }
+        if (!started) return
         continue
       }
       if (index < 0) continue
@@ -161,7 +164,12 @@ export function video(owner: JavaObject, stream: boolean, path: string) {
         if (Number(file.call('length')) + 2000000 > inu.fs.quota() - inu.fs.usage()) throw Error('Low space')
         const audio = encoders[1]
         for (let pos = 0; pos < bytes.length;) {
-          const id = audio.call('dequeueInputBuffer', 2000)
+          let id = audio.call('dequeueInputBuffer', 2000)
+          for (let retry = 0; id < 0 && retry < 4; retry++) {
+            drain(0)
+            drain(1)
+            id = audio.call('dequeueInputBuffer', 2000)
+          }
           if (id < 0) throw Error('AAC stalled')
           const input = audio.call('getInputBuffer', id)
           input.call('clear')

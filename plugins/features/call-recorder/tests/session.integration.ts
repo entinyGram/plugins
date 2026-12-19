@@ -8,17 +8,23 @@ const files = new Map<string, number>()
 let quota = 1000000000, sent = 0, consent = 'positive'
 let user = 123, peer = 789, deleted = 0
 let duringDialog = () => {}
+let rtmp = false, session = 0, activeSession = 0
 const owner = {
   call(name: string) {
     if (name === 'getAccount') return 1
     if (name === 'getUser') return { getField: () => peer }
     return null
   },
-  getField: () => false,
+  getField: (key: string) => key === 'isRtmpStream' ? rtmp : {
+    getField: (k: string) => k === 'handler'
+      ? { call: (_: string, fn: Function) => { fn(); return true } }
+      : { call: () => session },
+  },
 }
 mock.module('../src/capture.js', () => ({
   current: () => active ? owner : null, same: () => active,
-  attach: () => ({
+  attach: (_: unknown, id: number) => ({
+    id: activeSession = id,
     close: () => closed++, heard: () => true, active: () => active,
     read(max: number, final: boolean) {
       if (final) return new Uint8Array()
@@ -28,23 +34,29 @@ mock.module('../src/capture.js', () => ({
     },
   }),
 }))
-let failNotice = false
+let failNotice = false, released = 0, choice = 3
+class Playback {
+  call(name: string) {
+    if (name === 'release') released++
+    return 0
+  }
+}
 Object.assign(globalThis, {
   setInterval: (f: Function) => { tick = f; return 42 },
   clearInterval: (id: number) => { if (id === 42) tick = undefined },
   localStorage: { getItem: () => null },
   inu: {
-    jvm: { cls: () => ({ getStaticField: () => 23 }) },
+    jvm: { cls: (name: string) => name === 'android.media.AudioTrack' ? Playback : ({ getStaticField: () => 26 }), runnable: (f: Function) => f },
     account: () => ({ userId: user, id: 1, isCurrent: () => true,
       sendMessage() { sent++; if (failNotice) throw Error() } }),
     registerSettings: (p: any) => { page = p }, onUnload() {},
     fs: {
-      rm: () => deleted++, exists: (p: string) => files.has(p), usage: () => [...files.values()].reduce((a,b) => a+b, 0),
+      read: () => new Uint8Array(320), rm: () => deleted++, exists: (p: string) => files.has(p), usage: () => [...files.values()].reduce((a,b) => a+b, 0),
       quota: () => quota, write: (p: string, data: Uint8Array) => files.set(p, data.length),
       append: (p: string, data: Uint8Array) => files.set(p, files.get(p)! + data.length),
       readdir: () => [...files.keys()], stat: (p: string) => ({ size: files.get(p) }),
     },
-    ui: { chooser: async () => 3, dialog: async () => { duringDialog(); return consent }, prompt: async () => '789', toast() {},
+    ui: { chooser: async () => choice, dialog: async () => { duringDialog(); return consent }, prompt: async () => '789', toast() {},
       button: (x: any) => x, check: (x: any) => x, separator: () => ({}),
       settingsPage: (x: any) => ({ ...x, invalidate() {} }) },
   },
@@ -116,3 +128,39 @@ assert.ok(tick)
 await click('Stop and save')
 assert.equal(tick, undefined)
 console.log('PASS account change during delete, private peer changes and stale controls')
+rtmp = true
+session = 27
+now += 5000
+await click('Record current')
+assert.equal(activeSession, 27)
+await click('Pause')
+session = 53
+await click('Resume')
+assert.equal(activeSession, 53)
+await click('Stop and save')
+assert.equal(tick, undefined)
+console.log('PASS resuming with new stream session')
+now += 5000
+await click('Record current')
+await click('Pause')
+const beforeResume = closed
+session = 99
+const resume = click('Resume')
+await click('Stop and save')
+await resume
+assert.equal(tick, undefined)
+assert.equal(closed, beforeResume)
+assert.equal(activeSession, 53)
+console.log('PASS stop while stream lookup is pending')
+active = false
+choice = 0
+await entry.onClick()
+const staleTick = tick!
+await entry.onClick()
+assert.equal(released, 1)
+staleTick()
+assert.equal(released, 1)
+for (let i = 0; i < 51; i++) tick!()
+assert.equal(tick, undefined)
+assert.equal(released, 2)
+console.log('PASS stalled playback cleanup and stale timer')
