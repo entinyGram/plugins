@@ -207,3 +207,31 @@ test('web builders dispatch Markdown, preserve HTML and wrap SVG without XML pro
   expect(svgPage(svg)).not.toContain('<!DOCTYPE svg>')
   expect(svgPage(svg)).toContain('<svg><text>😀</text></svg>')
 })
+
+test('preview limits do not corrupt preceding Unicode text', () => {
+  const encode = (value: string) => new TextEncoder().encode(value)
+  const prefix = 'سلام'
+  for (const tail of ['é', '€', '😀']) {
+    const bytes = encode(prefix + tail)
+    for (let i = encode(prefix).length + 1; i < bytes.length; i++) {
+      expect(decodeText(bytes.subarray(0, i), null, true)).toEqual([prefix, 'utf-8'])
+    }
+    expect(decodeText(bytes, 'utf-8', true)[0]).toBe(prefix + tail)
+  }
+  expect(decodeText(new Uint8Array([255, 254, 65, 0, 61, 216]), null, true)[0]).toBe('A')
+  expect(decodeText(new Uint8Array([254, 255, 0, 65, 216, 61]), null, true)[0]).toBe('A')
+})
+
+test('page boundaries and long lines preserve the entire document', () => {
+  expect(paginate('abcd\nef', 4)).toEqual(['abcd', '\nef'])
+  const line = 'a'.repeat(PAGE_CHARS * 4)
+  expect(paginate(line).join('')).toBe(line)
+})
+
+test('format detection ignores inherited properties and unrelated PDF substrings', () => {
+  expect(detectFormat('file.constructor', 'application/pdf')).toBe('pdf')
+  expect(detectFormat('file.__proto__')).toBe('sniff')
+  expect(detectFormat('file.xyz', 'constructor')).toBeNull()
+  expect(detectFormat('file.xyz', 'application/notpdf')).toBeNull()
+  expect(detectFormat('file.xyz', 'application/x-pdf')).toBe('pdf')
+})
