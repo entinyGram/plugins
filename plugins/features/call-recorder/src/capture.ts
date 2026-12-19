@@ -33,7 +33,7 @@ export function same(call: JavaObject) {
 
 export function attach(call: JavaObject, session = 0, boost = false) {
   const stream = session > 0
-  const levels = { remote: 1, mic: 1, boost: boost && !stream }
+  const levels = { remote: 1, mic: 1, boost }
   const depth = stream ? 64 : 256
   const owner: any = call
   const running: any = new Atomic(false)
@@ -165,7 +165,7 @@ export function attach(call: JavaObject, session = 0, boost = false) {
         if (failed.call('get')) throw Error('Audio hook failed or queue full')
         const buffered = Math.max(remote.drain(final), local?.drain(final) ?? 0)
         const elapsed = Number(Clock.callStatic('elapsedRealtime')) - start
-        if (!final && elapsed - lastRemote * 10 > 3000) throw Error('No matching playout')
+        if (!final && elapsed - lastRemote * 10 > (stream ? 15000 : 3000)) throw Error('No matching playout')
         const due = Math.floor(elapsed / 10) - 10
         if (!final && due - cursor > 300) throw Error('Audio worker stalled')
         // At stop, include queued frames even if the device delivered them in a burst.

@@ -1,3 +1,11 @@
+# 0.3.0 (experimental)
+
+- Add four private-call video layouts, persistent manual settings and three quality presets.
+- Use one audio clock and MP4 across pauses. Keep PCM recovery parts on failure.
+- Retry video sources, refresh active RTMP audio sessions and offer a separate stream limiter.
+- Recording still sends no notice or message to the other caller. Only local toasts, notifications and settings status are shown.
+- Device testing pending. Automatic mode remains audio only.
+
 # 0.2.9 (changes since 0.2.8)
 
 - Remove the automatic recording notice to the private call peer. Recording no longer sends any message and no longer aborts on notice failures. Update the dialogs, README and tests accordingly.

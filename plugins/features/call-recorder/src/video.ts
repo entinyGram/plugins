@@ -1,8 +1,13 @@
+import { composite, sizes } from './composite.js'
 const cls = inu.jvm.cls
-function attempt(fn: () => void) { try { fn() } catch {} }
+function attempt(fn: () => void) {
+  try {
+    fn()
+  } catch {}
+}
 
 // Feed a separate renderer, never replace Telegram's UI or PiP sink.
-function source(owner: JavaObject, stream: boolean) {
+function source(owner: JavaObject, stream: boolean, local: boolean) {
   if (stream) {
     const sinks = owner.getField('rtmpStreamVideoSinks')
     if (!sinks) throw Error('No stream picture')
@@ -14,9 +19,12 @@ function source(owner: JavaObject, stream: boolean) {
     const values = owner.getField('remoteSinks').call('values').call('toArray')
     for (let i = 0; i < reflect.callStatic('getLength', values); i++) {
       const item = reflect.callStatic('get', values, i)
-      if (item && !item.call('isUnused')) { sinks = item; break }
+      if (item && !item.call('isUnused')) {
+        sinks = item
+        break
+      }
     }
-  } else sinks = reflect.callStatic('get', owner.getField('remoteSink'), 0)
+  } else sinks = reflect.callStatic('get', owner.getField(local ? 'localSink' : 'remoteSink'), 0)
   if (!sinks) throw Error('No active video source')
   return { sinks, add: 'addExtra', remove: 'removeExtra' }
 }
@@ -38,6 +46,7 @@ function persist(file: JavaObject, path: string) {
       inu.fs.append(tmp, buf.call('array').subarray(0, n))
       copied += n
     }
+    if (Number(inu.fs.stat(tmp).size) !== size) throw Error('Incomplete MP4')
     inu.fs.move(tmp, path)
   } finally {
     input.call('close')
@@ -45,21 +54,26 @@ function persist(file: JavaObject, path: string) {
   }
 }
 
-export function video(owner: JavaObject, stream: boolean, path: string) {
-  const target = source(owner, stream)
+export function video(owner: JavaObject, stream: boolean, path: string, mode = 0, quality = 0) {
+  const [width, height, bitrate] = sizes[quality]
   const codec = cls('android.media.MediaCodec')
   const format = cls('android.media.MediaFormat')
   const Info = cls('android.media.MediaCodec$BufferInfo')
-  const clock = cls('android.os.SystemClock')
   const file = cls('java.io.File').callStatic('createTempFile', 'inu-rec-', '.mp4', owner.call('getCacheDir'))
   const encoders: JavaObject[] = []
   const tracks = [-1, -1]
   const last = [-1, -1]
   let surface: JavaObject | undefined
-  let renderer: JavaObject | undefined
+  let scene: ReturnType<typeof composite> | undefined
   let mux: JavaObject | undefined
-  let started = false, disposed = false, written = false
-  let origin = 0, samples = 0, firstVideo = -1, offset = 0
+  let started = false,
+    disposed = false,
+    written = false
+  let visible = false
+  let samples = 0,
+    firstVideo = -1,
+    picture = false,
+    syncAt = 1000
 
   function drain(i: number, final = false) {
     // Keep the first keyframe in the codec until the muxer has both formats.
@@ -76,7 +90,10 @@ export function video(owner: JavaObject, stream: boolean, path: string) {
       }
       if (index === -2) {
         tracks[i] = mux!.call('addTrack', encoder.call('getOutputFormat'))
-        if (tracks.every(t => t >= 0)) { mux!.call('start'); started = true }
+        if (tracks.every((t) => t >= 0)) {
+          mux!.call('start')
+          started = true
+        }
         if (!started) return
         continue
       }
@@ -88,31 +105,29 @@ export function video(owner: JavaObject, stream: boolean, path: string) {
           if (i === 0 && firstVideo < 0) {
             if (!(flags & 1)) continue
             firstVideo = raw
-            offset = Math.max(0, (Number(clock.callStatic('elapsedRealtime')) - origin - 100) * 1000)
           }
-          const pts = Math.max(last[i] + 1, i === 0 ? raw - firstVideo + offset : raw)
+          const pts = Math.max(last[i] + 1, i === 0 ? raw - firstVideo : raw)
           last[i] = pts
           info.setField('presentationTimeUs', pts)
           mux!.call('writeSampleData', tracks[i], encoder.call('getOutputBuffer', index), info)
           if (i === 0) written = true
         }
         if (flags & 4) return
-      } finally { encoder.call('releaseOutputBuffer(IZ)V', index, false) }
+      } finally {
+        encoder.call('releaseOutputBuffer(IZ)V', index, false)
+      }
     }
   }
 
   function close(save = true) {
     if (disposed) return false
     disposed = true
-    if (renderer) {
-      attempt(() => target.sinks.call(target.remove, renderer))
-      attempt(() => renderer!.call('release'))
-    }
+    attempt(() => scene?.close())
     if (save && encoders.length === 2) {
       attempt(() => encoders[0].call('signalEndOfInputStream'))
       attempt(() => {
         const input = encoders[1].call('dequeueInputBuffer', 5000)
-        if (input >= 0) encoders[1].call('queueInputBuffer', input, 0, 0, Math.floor(samples * 1000000 / 16000), 4)
+        if (input >= 0) encoders[1].call('queueInputBuffer', input, 0, 0, Math.floor((samples * 1000000) / 16000), 4)
       })
       for (let i = 0; i < 2; i++) attempt(() => drain(i, true))
     }
@@ -123,7 +138,9 @@ export function video(owner: JavaObject, stream: boolean, path: string) {
     if (surface) attempt(() => surface!.call('release'))
     try {
       if (started) mux!.call('stop')
-      if (!save || !written || last[1] < 0) return false
+      if (!save || !picture || !written || last[1] < 0) return false
+      const duration = (samples * 1000000) / 16000
+      if (last.some((pts) => Math.abs(pts - duration) > 500000)) return false
       persist(file, path)
       return true
     } finally {
@@ -134,8 +151,13 @@ export function video(owner: JavaObject, stream: boolean, path: string) {
 
   try {
     mux = new (cls('android.media.MediaMuxer'))(file.call('getAbsolutePath'), 0)
-    const v = format.callStatic('createVideoFormat', 'video/avc', 640, 480)
-    for (const [k, n] of [['color-format', 0x7f000789], ['bitrate', 800000], ['frame-rate', 20], ['i-frame-interval', 1]])
+    const v = format.callStatic('createVideoFormat', 'video/avc', width, height)
+    for (const [k, n] of [
+      ['color-format', 0x7f000789],
+      ['bitrate', bitrate],
+      ['frame-rate', 10],
+      ['i-frame-interval', 1],
+    ])
       v.call('setInteger', k, n)
     const a = format.callStatic('createAudioFormat', 'audio/mp4a-latm', 16000, 1)
     a.call('setInteger', 'aac-profile', 2)
@@ -143,24 +165,37 @@ export function video(owner: JavaObject, stream: boolean, path: string) {
     for (const f of [v, a]) {
       const enc = codec.callStatic('createEncoderByType', f.call('getString', 'mime'))
       encoders.push(enc)
-      enc.call('configure(Landroid/media/MediaFormat;Landroid/view/Surface;Landroid/media/MediaCrypto;I)V', f, null, null, 1)
+      enc.call(
+        'configure(Landroid/media/MediaFormat;Landroid/view/Surface;Landroid/media/MediaCrypto;I)V',
+        f,
+        null,
+        null,
+        1,
+      )
       if (f === v) surface = enc.call('createInputSurface')
       enc.call('start')
     }
-    const egl = cls('org.telegram.messenger.voip.VideoCapturerDevice').callStatic('getEglBase')
-    renderer = new (cls('org.webrtc.EglRenderer'))('CallRecorder')
-    renderer.call('init', egl.call('getEglBaseContext'), cls('org.webrtc.EglBase').getStaticField('CONFIG_RECORDABLE'), new (cls('org.webrtc.GlRectDrawer'))())
-    renderer.call('setFpsReduction', 20)
-    renderer.call('setLayoutAspectRatio', Math.fround(4 / 3))
-    renderer.call('createEglSurface', surface)
-    origin = Number(clock.callStatic('elapsedRealtime'))
-    target.sinks.call(target.add, renderer)
+    scene = composite(surface!, mode, quality, (local) => source(owner, stream, local))
     return {
       close,
+      pause: () => scene!.pause(),
+      visible: () => visible,
       push(bytes: Uint8Array) {
         drain(1)
         drain(0)
-        if (!written && Number(clock.callStatic('elapsedRealtime')) - origin > 5000) throw Error('No video')
+        const ms = Math.floor(samples / 16)
+        if (!written && ms >= syncAt) {
+          syncAt = ms + 1000
+          attempt(() => {
+            const params = new (cls('android.os.Bundle'))()
+            params.call('putInt', 'request-sync', 0)
+            encoders[0].call('setParameters', params)
+          })
+          if (ms >= 6000) throw Error('No keyframe')
+        }
+        visible = scene!.draw(ms)
+        picture ||= visible
+        drain(0)
         if (Number(file.call('length')) + 2000000 > inu.fs.quota() - inu.fs.usage()) throw Error('Low space')
         const audio = encoders[1]
         for (let pos = 0; pos < bytes.length;) {
@@ -176,12 +211,15 @@ export function video(owner: JavaObject, stream: boolean, path: string) {
           const count = Math.min(input.call('remaining') & ~1, bytes.length - pos)
           if (!count) throw Error('Invalid AAC buffer')
           input.call('put([B)Ljava/nio/ByteBuffer;', bytes.slice(pos, pos + count))
-          audio.call('queueInputBuffer', id, 0, count, Math.floor(samples * 1000000 / 16000), 0)
+          audio.call('queueInputBuffer', id, 0, count, Math.floor((samples * 1000000) / 16000), 0)
           pos += count
           samples += count / 2
           drain(1)
         }
       },
     }
-  } catch (e) { close(false); throw e }
+  } catch (e) {
+    close(false)
+    throw e
+  }
 }

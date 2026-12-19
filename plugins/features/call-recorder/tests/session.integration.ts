@@ -128,6 +128,11 @@ session = 27
 now += 5000
 await click('Record current')
 assert.equal(activeSession, 27)
+session = 41
+tick!()
+await Promise.resolve()
+await Promise.resolve()
+assert.equal(activeSession, 41)
 await click('Pause')
 session = 53
 await click('Resume')

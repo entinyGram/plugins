@@ -6,20 +6,21 @@ Experimental standalone implementation of parts of [entinyGram/android#136](http
 
 - Open the recorder from the main menu or chat actions where supported. Test local notifications and check elapsed time, bytes and the last result in settings.
 - Buffer more call audio during scheduling delays and report interrupted recordings with the amount saved.
-- Boost both voices by default for new calls. Smooth gain independently for the microphone and remote audio up to 3× and limit combined peaks. Disable the switch for the original mix. RTMP stays unchanged.
+- Boost both voices by default for new calls. Smooth gain independently for the microphone and remote audio up to 3× and limit combined peaks. Disable the switch for the original mix. RTMP has its own opt-in boost and peak limiter.
 - On Android 10+ export WAV directly to Download/Call recorder when the host save dialog is unavailable. A separate louder export applies up to 4× gain to a copy. Both options leave the local recording intact. Downloads are shared storage.
 
-Open Settings → Plugins → Call recorder on the calling account. Minimize the call UI if needed. Start manually during an established call, voice chat or RTMP broadcast. Optionally select remote video before starting. Use the same page to pause, resume or stop.
+Open Settings → Plugins → Call recorder on the calling account. Minimize the call UI if needed. Start manually during an established call, voice chat or RTMP broadcast. Video preferences persist for manual sessions. Use the same page to pause, resume or stop.
 
 The plugin does not send any recording notice to the other caller or to group and broadcast participants. Recording starts without messaging anyone. Inform participants and obtain any necessary permission before recording, where required. The app shows a local start toast, periodic reminders and an active status on the settings page.
 
-To arm automatic audio recording, enter one private caller's numeric Telegram ID before the call. This is off by default, expires in 15 minutes, applies to the current account and is consumed on the first matching call. It does not survive plugin unload. No automatic group, conference or video capture. Switching account, ending a call or a disconnect stops recording. A resume starts a new MP4.
+To arm automatic audio recording, enter one private caller's numeric Telegram ID before the call. This is off by default, expires in 15 minutes, applies to the current account and is consumed on the first matching call. It does not survive plugin unload. No automatic group, conference or video capture. Switching account, ending a call or a disconnect stops recording. Resume keeps the open MP4 and excludes paused time.
 
 ## Media
 
-- WebRTC audio uses the microphone and mixed playout. Muted microphone blocks are skipped. RTMP uses only the active Media3 player's positive audio session ID and never installs a microphone hook. Only mono/stereo PCM16 ByteBuffer writes are supported. A player change or unsupported output can stop recording.
+- WebRTC audio uses the microphone and mixed playout. Muted microphone blocks are skipped. RTMP uses only the active Media3 player's positive audio session ID and never installs a microphone hook. Only mono/stereo PCM16 ByteBuffer writes are supported. The recorder polls for a replacement session while active. Unsupported output or 15 seconds without matching playout can stop recording.
 - Audio is continuous across five-minute PCM files until stopped or storage runs out. Each file can be played, exported as WAV, sent to Saved Messages or deleted. Conversion and playback load one part at a time. Older ten-minute clips remain readable.
-- Optional MP4 uses an additional WebRTC renderer, H.264 at 640×480 up to 20 fps and mono AAC. The source is the remote camera, the first active group sink at start or the stream picture. No gallery, local camera overlay or automatic source handoff. Video needs an active source. If setup fails or no keyframe arrives, audio can continue alone. Export or send the MP4 to view it.
+- Manual video uses H.264 and mono AAC. Select remote, local, picture-in-picture or split screen for private calls. Local follows the active camera. Group calls use one active remote source and broadcasts use the stream. The compositor targets 10 fps at 640×480, 1280×720 or 1920×1080 with lower-resolution setup retries. Actual detail depends on the source. Missing views go black while the recorder waits for frames. The encoder retries keyframes during startup.
+- PCM parts remain available after interruption. A successful normal MP4 save replaces the temporary audio parts. No picture or an encoder failure leaves audio parts. A crash can lose the unfinished MP4. No automatic reconstruction of video.
 - Files use account-prefixed names in plugin storage. The UI filters by account. They are not separately encrypted. Export before uninstalling. A temporary MP4 in the app cache is copied in 256 KiB chunks at stop and then deleted. Allow room for both copies. Forced termination or the plugin unload deadline can interrupt finalization. Stop before unloading.
 
 ## Compatibility and grants

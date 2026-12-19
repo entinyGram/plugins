@@ -1,3 +1,4 @@
+import { modes, sizes } from './composite.js'
 import { video } from './video.js'
 import { isStream, streamSession } from './stream.js'
 import { match, type Arm } from './arm.js'
@@ -42,6 +43,11 @@ type Session = {
   resuming?: boolean
   session: number
   videoEnabled: boolean
+  mode: number
+  quality: number
+  mp4?: string
+  checking?: boolean
+  checkAt?: number
   movie?: ReturnType<typeof video>
   total: number
   part: number
@@ -86,7 +92,7 @@ function displayStatus(s: Session) {
   if (!s.capture) return 'Paused'
   if (!s.heard || !s.total) return 'Waiting for audio…'
   return (
-    (s.movie ? '● Audio + video' : '● Audio') +
+    (s.movie ? (s.movie.visible() ? '● Audio + video' : '● Audio · waiting for video') : '● Audio') +
     ' · ' +
     Math.floor(s.total / 100) +
     ' s · ' +
@@ -103,7 +109,22 @@ let live: Session | undefined
 let pending = false
 let armed: Arm | undefined
 let watching: number | undefined
-let videoNext = false
+function setting(key: string, count: number) {
+  const value = Number(localStorage.getItem(key))
+  return Number.isInteger(value) && value >= 0 && value < count ? value : 0
+}
+function picker(key: string, title: string, values: string[]) {
+  return inu.ui.button({
+    text: title + ' · ' + values[setting(key, values.length)],
+    onClick: async () => {
+      const n = await inu.ui.chooser({ title, items: values })
+      if (n != null && values[n] && !live && !pending) {
+        localStorage.setItem(key, String(n))
+        page.invalidate()
+      }
+    },
+  })
+}
 let unloaded = false
 let player: JavaObject | undefined
 let playTimer: number | undefined
@@ -156,15 +177,16 @@ function play(path: string) {
   }
 }
 
-function detachVideo(s: Session) {
+function detachVideo(s: Session, save = true) {
   const movie = s.movie
   s.movie = undefined
   if (movie) {
     let ok = false
     try {
-      ok = movie.close()
+      ok = movie.close(save)
     } catch {}
-    if (!ok && !unloaded) toast('Could not finish the video. Check the audio files.')
+    if (!ok) s.mp4 = undefined
+    if (save && !ok && !unloaded) toast('Could not finish the video. Check the audio files.')
   }
 }
 
@@ -173,7 +195,16 @@ function openVideo(s: Session) {
   try {
     const name = s.user + '-' + Date.now() + '.mp4'
     if (inu.fs.exists(name)) throw Error('Name collision')
-    s.movie = video(s.owner, s.session > 0, name)
+    for (let q = s.quality; q >= 0; q--) {
+      try {
+        s.movie = video(s.owner, s.session > 0, name, s.mode, q)
+        s.mp4 = name
+        if (q !== s.quality) toast('Video reduced to ' + sizes[q][1] + 'p')
+        return
+      } catch (e) {
+        if (!q) throw e
+      }
+    }
   } catch {
     s.videoEnabled = false
     toast('Video unavailable. Continuing with audio only.')
@@ -208,7 +239,7 @@ function append(s: Session, final = false) {
       s.movie.push(bytes)
     } catch {
       s.videoEnabled = false
-      detachVideo(s)
+      detachVideo(s, false)
       toast('Video stopped. Audio continues.')
     }
   }
@@ -224,13 +255,16 @@ function finish(reason = '') {
   } catch {
     reason ||= 'Capture interrupted.'
   } finally {
-    detachVideo(s)
+    detachVideo(s, !!s.heard)
   }
   let result
   try {
     if (!s.total || !s.heard) {
       if (s.blocks && inu.fs.exists(s.path)) inu.fs.rm(s.path)
       result = 'No confirmed call audio.'
+    } else if (!reason && s.videoEnabled && s.mp4 && inu.fs.exists(s.mp4) && inu.fs.stat(s.mp4).size > 0) {
+      result = 'MP4 saved · ' + (s.total / 100).toFixed(1) + ' s'
+      for (const path of s.paths) attempt(() => inu.fs.rm(path))
     } else {
       const files = s.paths.filter((p) => inu.fs.exists(p) && inu.fs.stat(p).size > 0)
       const size = files.reduce((n, p) => n + Number(inu.fs.stat(p).size), 0)
@@ -261,12 +295,38 @@ function finish(reason = '') {
     attempt(() => page.invalidate())
   }
 }
+async function refreshStream(s: Session, previous: ReturnType<typeof attach>) {
+  s.checking = true
+  try {
+    let id: number
+    try {
+      id = await streamSession(s.owner)
+    } catch {
+      return
+    }
+    if (live !== s || previous !== s.capture || !s.valid()) return
+    if (id === s.session) return
+    previous.close()
+    append(s, true)
+    s.capture = undefined
+    s.session = id
+    s.capture = attach(s.owner, id, s.boost)
+  } catch {
+    if (live === s) finish('Stream reconnect failed.')
+  } finally {
+    s.checking = false
+  }
+}
 function tick(s: Session) {
   if (live !== s) return
   try {
     s.stage = 'call state'
     if (!s.valid()) return finish(same(s.owner) ? 'Call or account changed.' : '')
     if (s.capture && !s.capture.active()) return finish()
+    if (s.capture && s.session > 0 && !s.checking && Date.now() >= (s.checkAt || 0)) {
+      s.checkAt = Date.now() + 1200
+      void refreshStream(s, s.capture)
+    }
     append(s)
     s.stage = 'status update'
     if (s.capture && (!s.updated || Date.now() - s.updated >= 3000 || (!s.confirmed && s.heard && s.total))) {
@@ -313,7 +373,7 @@ async function start(auto?: Arm) {
     const peer = owner.call('getGroupCall') == null ? owner.call('getUser') : null
     const peerId = peer ? Number(peer.getField('id')) : 0
     if (auto && !match(auto, account.userId, peerId, Date.now())) return
-    const withVideo = !auto && videoNext
+    const withVideo = !auto && localStorage.getItem('video') === 'on'
     const stream = isStream(owner)
     if (auto && (stream || owner.call('isConference'))) return
     const group = !!owner.call('getGroupCall')
@@ -321,6 +381,7 @@ async function start(auto?: Arm) {
     const privateCall = !stream && !group && !conference
     if (privateCall && (!Number.isSafeInteger(peerId) || peerId <= 0))
       return reportStart('Could not identify the private call.')
+    const mode = privateCall ? setting('layout', modes.length) : 0
     const valid = () =>
       !unloaded &&
       same(owner) &&
@@ -337,7 +398,7 @@ async function start(auto?: Arm) {
           title: 'Record this call?',
           message:
             'Recording continues until stopped or storage runs out. ' +
-            (withVideo ? 'Includes remote video when available. ' : 'Audio only. ') +
+            (withVideo ? 'Video: ' + modes[mode] + ' when available. ' : 'Audio only. ') +
             'No recording notice is sent to the other participants automatically.',
           positive: 'Start recording',
           negative: 'Cancel',
@@ -355,7 +416,7 @@ async function start(auto?: Arm) {
     if (inu.fs.quota() - inu.fs.usage() < 64e3) return reportStart('Not enough storage to start.')
     const path = account.userId + '-' + Date.now() + '.pcm'
     if (inu.fs.exists(path)) throw Error()
-    const boost = !stream && localStorage.getItem('voiceBoost') !== 'off'
+    const boost = stream ? localStorage.getItem('streamBoost') === 'on' : localStorage.getItem('voiceBoost') !== 'off'
     const s: Session = {
       boost,
       paths: [],
@@ -366,13 +427,14 @@ async function start(auto?: Arm) {
       heard: false,
       session,
       videoEnabled: withVideo,
+      mode,
+      quality: setting('quality', sizes.length),
       total: 0,
       part: 1,
       valid,
       capture: attach(owner, session, boost),
     }
     live = s
-    videoNext = false
     openVideo(s)
     s.timer = setInterval(() => tick(s), 100)
     rememberStatus(s.user, 'Recording started. If interrupted, check local files.')
@@ -393,7 +455,7 @@ async function toggle(s: Session) {
       s.capture.close()
       append(s, true)
       s.capture = void 0
-      detachVideo(s)
+      s.movie?.pause()
     } else {
       if (s.session > 0) {
         s.resuming = true
@@ -403,7 +465,6 @@ async function toggle(s: Session) {
         s.session = id
       }
       s.capture = attach(s.owner, s.session, s.boost)
-      openVideo(s)
     }
     refreshStatus(s)
   } catch {
@@ -653,7 +714,7 @@ const page = inu.ui.settingsPage({
         }),
       ]
     if (armed) return [inu.ui.button({ text: 'Cancel auto-record for ' + armed.peer, onClick: disarm })]
-    const items = [inu.ui.separator('Local recordings · audio split every 5 minutes')]
+    const items = [inu.ui.separator('Local recordings · MP4 or 5-minute audio parts')]
     attempt(() => {
       const status = localStorage.getItem('result.' + inu.account().userId)
       if (status) items.push(inu.ui.separator('Last result · ' + status))
@@ -686,11 +747,21 @@ const page = inu.ui.settingsPage({
       items.push(
         inu.ui.check({
           id: 'video',
-          text: 'Include remote video in next recording',
-          checked: videoNext,
-          onChange: (v) => {
-            videoNext = v
-          },
+          text: 'Include video in manual recordings',
+          checked: localStorage.getItem('video') === 'on',
+          onChange: (v) => localStorage.setItem('video', v ? 'on' : 'off'),
+        }),
+        picker('layout', 'Private call video', modes),
+        picker(
+          'quality',
+          'Video quality',
+          sizes.map((v) => v[0] + ' × ' + v[1]),
+        ),
+        inu.ui.check({
+          id: 'streamBoost',
+          text: 'Boost stream audio with peak limiting',
+          checked: localStorage.getItem('streamBoost') === 'on',
+          onChange: (v) => localStorage.setItem('streamBoost', v ? 'on' : 'off'),
         }),
       )
       items.push(inu.ui.button({ text: 'Record current call or stream', onClick: () => start() }))

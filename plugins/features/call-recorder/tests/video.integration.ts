@@ -1,25 +1,55 @@
 import assert from 'node:assert/strict'
-let failure = false, removed = 0, released = 0, saved = 0, deleted = 0, now = 0
+let failure = false,
+  removed = 0,
+  released = 0,
+  saved = 0,
+  deleted = 0,
+  now = 0
 const calls: number[] = []
 class J {
   fields: Record<string, any> = {}
-  call(name: string, ...args: any[]) { return (this as any)[name.split('(')[0]]?.(...args) }
-  getField(k: string) { return this.fields[k] }
-  setField(k: string, v: any) { this.fields[k] = v }
-  release() { released++ }
+  call(name: string, ...args: any[]) {
+    return (this as any)[name.split('(')[0]]?.(...args)
+  }
+  getField(k: string) {
+    return this.fields[k]
+  }
+  setField(k: string, v: any) {
+    this.fields[k] = v
+  }
+  release() {
+    released++
+  }
+  equals(other: unknown) {
+    return this === other
+  }
 }
 class Format extends J {
-  constructor(public mime: string) { super() }
-  getString() { return this.mime }
+  constructor(public mime: string) {
+    super()
+  }
+  getString() {
+    return this.mime
+  }
 }
-let delayed = 0, busy = true, earlyRelease = 0, muxReady = false
+let delayed = 0,
+  busy = true,
+  earlyRelease = 0,
+  muxReady = false
 class Encoder extends J {
   ending = 0
-  signalEndOfInputStream() { this.ending = 1 }
+  signalEndOfInputStream() {
+    this.ending = 1
+  }
   seq = 0
-  configure() { if (failure) throw Error('codec failed') }
+  configure() {
+    if (failure) throw Error('codec failed')
+  }
   dequeueOutputBuffer(info: J) {
-    if (this.ending === 1) { this.ending++; return -1 }
+    if (this.ending === 1) {
+      this.ending++
+      return -1
+    }
     if (this.ending === 2) {
       delayed++
       info.fields = { flags: 4, size: 12, presentationTimeUs: 300000 }
@@ -31,42 +61,126 @@ class Encoder extends J {
     info.fields = { flags: 1, size: 12, presentationTimeUs: this.seq * 10000 }
     return 0
   }
-  createInputSurface() { return new J() }
-  releaseOutputBuffer() { if (!muxReady) earlyRelease++ }
+  createInputSurface() {
+    return new J()
+  }
+  releaseOutputBuffer() {
+    if (!muxReady) earlyRelease++
+  }
   dequeueInputBuffer() {
-    if (busy) { busy = false; return -1 }
+    if (busy) {
+      busy = false
+      return -1
+    }
     return 1
   }
-  getInputBuffer() { return new class extends J { remaining() { return 2048 } }() }
+  getInputBuffer() {
+    return new (class extends J {
+      remaining() {
+        return 2048
+      }
+    })()
+  }
 }
 class Mux extends J {
   started = false
   track = 0
-  addTrack() { return this.track++ }
-  start() { assert.equal(this.track, 2); this.started = true; muxReady = true }
-  writeSampleData(i: number) { assert.ok(this.started); calls.push(i) }
+  addTrack() {
+    return this.track++
+  }
+  start() {
+    assert.equal(this.track, 2)
+    this.started = true
+    muxReady = true
+  }
+  writeSampleData(i: number) {
+    assert.ok(this.started)
+    calls.push(i)
+  }
 }
 class File extends J {
-  length() { return 128 }
-  delete() { deleted++ }
+  length() {
+    return 128
+  }
+  delete() {
+    deleted++
+  }
 }
+let draws = 0,
+  timestamp = 0
+const swaps: number[] = []
 const classes: Record<string, any> = {
   MediaCodec: { callStatic: () => new Encoder() },
   MediaFormat: { callStatic: (_: string, mime: string) => new Format(mime) },
-  MediaMuxer: Mux, 'MediaCodec$BufferInfo': J,
+  MediaMuxer: Mux,
+  MediaCodec$BufferInfo: J,
   SystemClock: { callStatic: () => now },
   File: { callStatic: () => new File() },
-  FileInputStream: class extends J { getChannel() { return new class extends J { read() { return 128 } }() } },
-  ByteBuffer: { callStatic: () => new class extends J { array() { return new Uint8Array(128) } }() },
+  FileInputStream: class extends J {
+    getChannel() {
+      return new (class extends J {
+        read() {
+          return 128
+        }
+      })()
+    }
+  },
+  ByteBuffer: {
+    callStatic: () =>
+      new (class extends J {
+        array() {
+          return new Uint8Array(128)
+        }
+      })(),
+  },
   VideoCapturerDevice: { callStatic: () => new J() },
-  EglRenderer: J, GlRectDrawer: J, EglBase: { getStaticField: () => [] },
+  EglRenderer: J,
+  GlRectDrawer: class extends J {
+    drawOes() {
+      draws++
+    }
+  },
+  EglBase: {
+    getStaticField: () => [],
+    callStatic: () =>
+      new (class extends J {
+        swapBuffers(n: number) {
+          swaps.push(n)
+        }
+      })(),
+  },
+  GlUtil: { callStatic: () => 1 },
+  GLES20: { callStatic() {} },
+  Array: { callStatic: (name: string, a: any) => (name === 'get' ? a[0] : []) },
+  Float: { getStaticField: () => 0 },
+  SurfaceTexture: class extends J {
+    getTimestamp() {
+      return timestamp
+    }
+  },
 }
 const owner = new J()
-owner.fields.rtmpStreamVideoSinks = new class extends J { removeSink() { removed++ } }()
-Object.assign(globalThis, { inu: {
-  jvm: { cls: (name: string) => classes[name.split('.').pop()!] },
-  fs: { usage: () => 0, quota: () => 1000000000, write() {}, append() {}, exists: () => false, move() { saved++ } },
-} })
+owner.fields.rtmpStreamVideoSinks = new (class extends J {
+  removeSink() {
+    removed++
+  }
+})()
+Object.assign(globalThis, {
+  inu: {
+    jvm: { cls: (name: string) => classes[name.split('.').pop()!] },
+    fs: {
+      stat: () => ({ size: 128 }),
+      usage: () => 0,
+      quota: () => 1000000000,
+      write() {},
+      append() {},
+      exists: () => false,
+      move() {
+        saved++
+      },
+    },
+  },
+})
 const { video } = await import('../src/video')
 failure = true
 assert.throws(() => video(owner as any, true, 'failed.mp4'))
@@ -75,15 +189,62 @@ assert.equal(released, 2)
 failure = false
 const movie = video(owner as any, true, 'call.mp4')
 now += 200
+timestamp = 1
 movie.push(new Uint8Array(3200))
+movie.pause()
+now += 30000
+timestamp++
+movie.push(new Uint8Array(3200))
+assert.deepEqual(swaps, [0, 100000000])
+assert.equal(draws, 2)
 assert.equal(earlyRelease, 0)
 assert.equal(busy, false)
 assert.ok(movie.close())
 assert.equal(delayed, 1)
 assert.ok(calls.includes(0) && calls.includes(1))
 assert.equal(movie.close(), false)
-assert.equal(removed, 1)
+assert.equal(removed, 2)
 assert.equal(deleted, 2)
-assert.equal(released, 7)
+assert.equal(released, 10)
 assert.equal(saved, 1)
 console.log('PASS simulated encoder failure, two tracks, detach, file commit and idempotent cleanup')
+
+const { layout } = await import('../src/composite')
+assert.deepEqual(layout(3, 1280, 720), [
+  [0, 0, 640, 720],
+  [640, 0, 640, 720],
+])
+assert.deepEqual(layout(2, 1280, 720)[1], [944, 16, 320, 180])
+assert.equal(layout(1, 640, 480)[0], null)
+const bindings: string[] = []
+class Sink extends J {
+  constructor(public name: string) {
+    super()
+  }
+  addExtra() {
+    bindings.push(this.name)
+  }
+}
+owner.fields.localSink = [new Sink('local')]
+owner.fields.remoteSink = [new Sink('remote')]
+for (const mode of [0, 1, 2, 3]) {
+  const clip = video(owner as any, false, 'layout.mp4', mode)
+  clip.push(new Uint8Array(3200))
+  clip.close(false)
+}
+assert.deepEqual(bindings, ['remote', 'local', 'remote', 'local', 'remote', 'local'])
+timestamp = 0
+const missing = video(owner as any, true, 'no-camera.mp4')
+missing.push(new Uint8Array(3200))
+assert.equal(missing.close(), false)
+assert.equal(saved, 1)
+console.log('PASS four layouts, pause timeline and missing video fallback')
+
+const late = video(owner as any, true, 'late.mp4')
+late.push(new Uint8Array(3200))
+assert.equal(late.visible(), false)
+timestamp++
+late.push(new Uint8Array(3200))
+assert.equal(late.visible(), true)
+assert.equal(late.close(), true)
+console.log('PASS late stream picture')

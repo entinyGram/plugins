@@ -8,7 +8,7 @@ export default defineConfig({
         id: 'entinygram.call-recorder',
         name: 'Call recorder',
         author: 'Graveyard9988',
-        version: '0.2.9',
+        version: '0.3.0',
         description: 'Record consented calls and streams, with WAV audio and optional MP4 video',
         grants: ['unsafe.jvm', 'unsafe.xposed', 'fs(1gb)', 'account.write(send)'],
         extra: { 'entiny-tags': 'calls' },
