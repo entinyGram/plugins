@@ -34,7 +34,7 @@ mock.module('../src/capture.js', () => ({
     },
   }),
 }))
-let failNotice = false, released = 0, choice = 3
+let released = 0, choice = 3
 class Playback {
   call(name: string) {
     if (name === 'release') released++
@@ -48,7 +48,7 @@ Object.assign(globalThis, {
   inu: { xposed:{hookMethod(){}},
     jvm: { cls: (name: string) => name === 'android.media.AudioTrack' ? Playback : ({ getStaticField: () => 26 }), runnable: (f: Function) => f },
     account: () => ({ userId: user, id: 1, isCurrent: () => true,
-      sendMessage() { sent++; if (failNotice) throw Error() } }),
+      sendMessage() { sent++ } }),
     registerSettings: (p: any) => { page = p }, onUnload() {},
     fs: {
       read: () => new Uint8Array(320), rm: () => deleted++, exists: (p: string) => files.has(p), usage: () => [...files.values()].reduce((a,b) => a+b, 0),
@@ -68,6 +68,7 @@ await click('Record current')
 assert.equal(tick, undefined)
 consent = 'positive'
 await click('Record current')
+assert.equal(sent, 0)
 for (let i = 0; i < 5600; i++) {
   now += 130
   tick!()
@@ -86,24 +87,15 @@ assert.equal(closed, 2)
 quota = 1000000000
 active = false
 await click('Auto-record')
-failNotice = true
 active = true
 tick!()
 await Bun.sleep(0)
-assert.equal(sent, 2)
-assert.equal(tick, undefined)
-active = false
-await click('Auto-record')
-active = true
-failNotice = false
-tick!()
-await Bun.sleep(0)
-assert.equal(sent, 3)
+assert.equal(sent, 0)
 assert.ok(tick)
 active = false
 tick!()
 assert.equal(tick, undefined)
-console.log('PASS 728 seconds, split, pause, quota, cancellation, notice failure, one-shot arm and disconnect')
+console.log('PASS 728 seconds, split, pause, quota, cancellation, one-shot arm, no peer notice and disconnect')
 
 const entry = page.items().find((i: any) => i.text?.endsWith(' s'))
 duringDialog = () => { user = 456 }
@@ -113,17 +105,19 @@ user = 123
 active = true
 duringDialog = () => { peer = 999 }
 await click('Record current')
-assert.equal(sent, 3)
+assert.equal(sent, 0)
 assert.equal(tick, undefined)
 duringDialog = () => {}
 now += 5000
 await click('Record current')
+assert.equal(sent, 0)
 const oldStop = page.items().find((i: any) => i.text === 'Stop and save')
 peer = 789
 tick!()
 assert.equal(tick, undefined)
 now += 5000
 await click('Record current')
+assert.equal(sent, 0)
 oldStop.onClick()
 assert.ok(tick)
 await click('Stop and save')
@@ -164,4 +158,5 @@ assert.equal(released, 1)
 for (let i = 0; i < 51; i++) tick!()
 assert.equal(tick, undefined)
 assert.equal(released, 2)
-console.log('PASS stalled playback cleanup and stale timer')
+assert.equal(sent, 0)
+console.log('PASS stalled playback cleanup, stale timer and no peer notice throughout')

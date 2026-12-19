@@ -11,7 +11,7 @@ Experimental standalone implementation of parts of [entinyGram/android#136](http
 
 Open Settings → Plugins → Call recorder on the calling account. Minimize the call UI if needed. Start manually during an established call, voice chat or RTMP broadcast. Optionally select remote video before starting. Use the same page to pause, resume or stop.
 
-In a private call the plugin sends a recording notice to the other caller before attaching the hooks. No reply is requested or awaited. If sending fails, recording does not start. Group and broadcast notices are manual. Inform participants and obtain any necessary permission before recording. The app shows a local start toast, periodic reminders and an active status on the settings page.
+The plugin does not send any recording notice to the other caller or to group and broadcast participants. Recording starts without messaging anyone. Inform participants and obtain any necessary permission before recording, where required. The app shows a local start toast, periodic reminders and an active status on the settings page.
 
 To arm automatic audio recording, enter one private caller's numeric Telegram ID before the call. This is off by default, expires in 15 minutes, applies to the current account and is consumed on the first matching call. It does not survive plugin unload. No automatic group, conference or video capture. Switching account, ending a call or a disconnect stops recording. A resume starts a new MP4.
 
@@ -28,7 +28,7 @@ Requires plugin-enabled entinyGram with plugin API 1 and an enabled plugin engin
 
 - unsafe.jvm and unsafe.xposed access call components and bounded audio queues. Hooks are installed only during an active recording.
 - fs(1gb) requests up to 1 GB in the plugin directory, shared across accounts. There is no fixed session duration. Free storage and quota still limit recording.
-- account.write(send) sends private-call notices and explicitly requested Saved Messages uploads. No automatic media uploads.
+- account.write(send) covers the explicitly requested Saved Messages uploads. No automatic message or media uploads.
 
 ## Validation
 

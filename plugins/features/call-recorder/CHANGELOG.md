@@ -1,3 +1,7 @@
+# 0.2.9 (changes since 0.2.8)
+
+- Remove the automatic recording notice to the private call peer. Recording no longer sends any message and no longer aborts on notice failures. Update the dialogs, README and tests accordingly.
+
 # 0.2.8 (changes since 0.2.1)
 
 - Open the recorder from the main menu or chat actions where supported. Test local notifications and check elapsed time, bytes and the last result in settings.

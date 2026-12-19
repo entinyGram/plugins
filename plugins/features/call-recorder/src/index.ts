@@ -318,8 +318,8 @@ async function start(auto?: Arm) {
     if (auto && (stream || owner.call('isConference'))) return
     const group = !!owner.call('getGroupCall')
     const conference = !!owner.call('isConference')
-    const announce = !stream && !group && !conference
-    if (announce && (!Number.isSafeInteger(peerId) || peerId <= 0))
+    const privateCall = !stream && !group && !conference
+    if (privateCall && (!Number.isSafeInteger(peerId) || peerId <= 0))
       return reportStart('Could not identify the private call.')
     const valid = () =>
       !unloaded &&
@@ -330,7 +330,7 @@ async function start(auto?: Arm) {
       isStream(owner) === stream &&
       !!owner.call('getGroupCall') === group &&
       !!owner.call('isConference') === conference &&
-      (!announce || Number(owner.call('getUser')?.getField('id')) === peerId)
+      (!privateCall || Number(owner.call('getUser')?.getField('id')) === peerId)
     const decision = auto
       ? 'positive'
       : await inu.ui.dialog({
@@ -338,27 +338,11 @@ async function start(auto?: Arm) {
           message:
             'Recording continues until stopped or storage runs out. ' +
             (withVideo ? 'Includes remote video when available. ' : 'Audio only. ') +
-            (announce
-              ? 'The other caller will receive a notice. No reply is required.'
-              : 'Group and stream notices are not sent automatically. Inform participants before recording.'),
+            'No recording notice is sent to the other participants automatically.',
           positive: 'Start recording',
           negative: 'Cancel',
         })
     if (decision !== 'positive' || !valid()) return
-    if (announce) {
-      try {
-        await account.sendMessage(
-          peerId,
-          withVideo
-            ? 'I am starting an audio and video recording of this call.'
-            : 'I am starting an audio recording of this call.',
-          { optimistic: false },
-        )
-      } catch {
-        return reportStart('Could not send the notice. Recording did not start.')
-      }
-      if (!valid()) return
-    }
     if (
       auto &&
       (!match(auto, account.userId, Number(owner.call('getUser')?.getField('id')), Date.now()) ||
@@ -620,7 +604,7 @@ async function arm() {
     const ok = await inu.ui.dialog({
       title: 'Record next private call with ' + peer + '?',
       message:
-        'Audio starts automatically after a chat notice is sent. No reply is required. Expires in 15 minutes. No video.',
+        'Audio starts automatically when a matching private call connects. No notice is sent. Expires in 15 minutes. No video.',
       positive: 'Enable once',
       negative: 'Cancel',
     })
