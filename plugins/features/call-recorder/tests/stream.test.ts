@@ -20,6 +20,8 @@ test('rate switches discard incomplete old frames and reject unsupported layouts
 })
 test('armed private session cannot follow another account or caller or start after expiry', () => {
   const a = { user: 12, peer: 123, expires: 5000 }
+  for (const peer of [12, 123.5, Number.MAX_SAFE_INTEGER + 1])
+    expect(match({ ...a, peer }, 12, peer, 4999)).toBe(false)
   expect(match(a, 12, 123, 4999)).toBe(true)
   expect(match(a, 12, 123, 5000)).toBe(false)
   expect(match(a, 12, 456, 4000)).toBe(false)
