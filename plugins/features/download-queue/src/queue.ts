@@ -38,7 +38,7 @@ export class Queue {
   pending = new Map<string, Ref>()
   private live = new Map<string, inu.Message>()
   private inFlight?: Ref
-  private resolving = false
+  private resolving?: Ref
   active: string | null = null
   paused = false
   wifiOnly = true
@@ -80,6 +80,7 @@ export class Queue {
   }
 
   clear() {
+    this.resolving = undefined
     this.pending.clear()
     this.live.clear()
     this.inFlight = undefined
@@ -164,7 +165,7 @@ export class Queue {
   // Resolve only the head, after network/time checks. A lookup can outlive
   // clear, logout or a replacement of the same document from another chat.
   private async resolve(ref: Ref) {
-    this.resolving = true
+    this.resolving = ref
     let retry = false
     const same = () => !this.disposed && this.host.current() && this.pending.get(ref.document) === ref
     try {
@@ -181,8 +182,10 @@ export class Queue {
     } catch {
       retry = same()
     } finally {
-      this.resolving = false
-      this.refresh(retry ? 30000 : 0, false)
+      if (this.resolving === ref) {
+        this.resolving = undefined
+        this.refresh(retry ? 30000 : 0, false)
+      }
     }
   }
 

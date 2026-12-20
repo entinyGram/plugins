@@ -107,3 +107,19 @@ test('edited message cannot substitute a different document', async () => {
   expect(decode(s.read(), 123)?.files).toEqual([])
   next.dispose()
 })
+
+test('clear lets a new batch start even if the old lookup never finishes', async () => {
+  const s = session()
+  const first = s.launch()
+  first.add([message(1)])
+  first.dispose()
+  s.account.getMessagesCached = () => null as any
+  s.account.getMessages = () => new Promise(() => {})
+  const next = s.launch()
+  await Bun.sleep(30)
+  next.clear()
+  next.add([message(2)])
+  await Bun.sleep(40)
+  expect(s.starts).toEqual(['2'])
+  next.dispose()
+})
