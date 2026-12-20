@@ -1,11 +1,15 @@
 export function parseHeader(source: string): Record<string, string[]> {
   const fields: Record<string, string[]> = Object.create(null)
-  for (const line of source.split(/\r?\n/)) {
-    if (line.startsWith('// ==/InuPlugin==')) break
+  const lines = source.split(/\r?\n/)
+  if (lines.shift()?.trim() !== '// ==InuPlugin==') throw new Error('Missing plugin header')
+  for (const line of lines) {
+    if (!line.trim()) continue
+    if (line.trim() === '// ==/InuPlugin==') return fields
+    if (!line.startsWith('//') || line.trim() === '// ==InuPlugin==') throw new Error('Invalid plugin header')
     const match = line.match(/^\/\/\s*@(\S+)\s*(.*)$/)
     if (match) (fields[match[1]] ??= []).push(match[2].trim())
   }
-  return fields
+  throw new Error('Unclosed plugin header')
 }
 
 export function identity(source: string, file: string) {

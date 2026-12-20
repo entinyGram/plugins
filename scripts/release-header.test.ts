@@ -21,3 +21,6 @@ assert.throws(() => identity(header.replace('1.0.0-beta+1', '../bad'), 'one'), /
 const seen = new Map<string, string>()
 claim(seen, packedName('A B', '1'), 'one')
 assert.throws(() => claim(seen, packedName('A-B', '1'), 'two'), /one and two/)
+assert.throws(() => identity(header.slice(header.indexOf('@id') - 3), 'one'), /header/)
+assert.throws(() => identity(header.split('// ==/')[0], 'one'), /header/)
+assert.throws(() => identity(header.replace('// ==/', 'run()\n// ==/'), 'one'), /header/)
