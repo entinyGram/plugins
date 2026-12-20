@@ -12,6 +12,8 @@ export function parse(line: string): Entry {
   const link = line.match(/^(?:tg:\/\/|https:\/\/t\.me\/)(socks|proxy)\?(.+)$/i)
   const url = new URL(link ? 'https://t.me/?' + link[2] : line)
   const q = url.searchParams
+  if (link && (!/^\d+$/.test(q.get('port') ?? '')
+    || ['server', 'port', 'user', 'pass', 'secret'].some(k => q.getAll(k).length > 1))) throw Error()
   const type = link ? (link[1].toLowerCase() === 'proxy' ? 'mtproto' : 'socks5') : url.protocol.slice(0, -1)
   if (!['http', 'https', 'socks5'].includes(type) && !(link && type === 'mtproto')) throw Error()
   if (!link && (url.search || (url.pathname && url.pathname !== '/'))) throw Error()

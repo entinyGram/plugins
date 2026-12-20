@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { format, lines, parse } from '../src/list.ts'
 
+for (const port of ['0x50', '1e3', '80.0', '80&port=81', '80&server=b'])
+  assert.throws(() => parse('tg://socks?server=a&port=' + port))
+
 const inputs = [
   'https://u:p%40ss@proxy.example:443',
   'http://[::1]:8080',
