@@ -159,7 +159,7 @@ export function quick(host: Host) {
 
   // Restrict setCustomView to the dynamic extent of showProxyAlert on the same thread.
   const thread = () => String(cls('java.lang.Thread').callStatic('currentThread').call('getId'))
-  const stack = new Map<string, Array<{ line: string, time: number }>>()
+  const stack = new Map<string, Array<{ line: string, time: number, root?: JavaObject }>>()
   function attach(root: JavaObject, line: string) {
     if (!buttons && !hide) return
     const Panel = cls('eg.proxy.QuickPanel')
@@ -201,8 +201,12 @@ export function quick(host: Host) {
       after() {
         const id = thread()
         const entries = stack.get(id)
-        entries?.pop()
+        const scope = entries?.pop()
         if (!entries?.length) stack.delete(id)
+        // Telegram sets the custom view before populating its table and buttons.
+        if (!stopped && scope?.root) {
+          try { attach(scope.root, scope.line) } catch { hooked = false }
+        }
       },
     }))
     disposers.push(inu.xposed.hookAllOverloads(cls('org.telegram.ui.ActionBar.BottomSheet$Builder'), 'setCustomView', {
@@ -210,7 +214,7 @@ export function quick(host: Host) {
         const entries = stack.get(thread())
         const scope = entries?.at(-1)
         if (!scope?.line || Date.now() - scope.time > 1000) return
-        try { attach(ctx.args[0], scope.line) } catch { hooked = false }
+        scope.root = ctx.args[0]
       },
     }))
     hooked = true
