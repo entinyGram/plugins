@@ -1,0 +1,40 @@
+# Proxy Tools
+
+Optional proxy controls for entinyGram on Android 8 or later. This plugin leaves the built-in proxy list menu alone. Open Settings → Plugins → Proxy Tools.
+
+- Add a URL, import lines from the clipboard or a TXT file, or add a trusted HTTPS feed. Tap a feed to refresh. Hold it to remove it. Set an interval of 1–168 hours to refresh while the plugin runs. Zero disables scheduling. An overdue feed is checked on plugin startup.
+- Tap an entry to route Telegram accounts through it. Hold for a single check or to remove a manual entry. Check all runs two Telegram handshake checks at a time with a 15-second deadline per check. Failures never prune entries.
+- Stop restores the proxy currently saved by entinyGram. Plugin selection is session-only. Refresh never silently switches a live connection, even if the feed drops or rotates its credentials. Stop or select a new entry to change routes. Avoid simultaneous changes in the app's own proxy settings.
+- VPN pause is optional. It disables the Telegram proxy while Android reports a VPN on the default network, then reapplies the selected route. Detection polls every second and may miss split tunnels. This can expose direct traffic during transitions. It is not a kill switch. Explicit checks and feed updates still contact their destinations.
+
+## Formats
+
+One URL per line. Blank lines and lines beginning with # are ignored. Whole-list Base64 is supported. Use percent encoding for credentials.
+
+```text
+https://user:password@proxy.example:8443
+http://proxy.example:8080
+socks5://proxy.example:1080
+tg://socks?server=proxy.example&port=1080
+tg://proxy?server=proxy.example&port=443&secret=0123456789abcdef0123456789abcdef
+```
+
+Telegram t.me/socks and t.me/proxy links also work. Feeds must return HTTP 200 without redirects. A failed, empty, unsupported or oversized response leaves the previous list in place. Limits are 60,000 bytes per file or download, 10 feeds and 200 distinct proxies. TXT export contains proxy credentials and excludes subscription URLs.
+
+## Permissions and implementation
+
+Clipboard access is used on explicit import. The file grant allows named TXT exports. Local plugin storage contains plaintext URLs and credentials. Only use trusted sources and keep exported files private.
+
+The unsafe JVM grant loads a bundled Java helper compiled from native/ at build time. It accesses Android network state and Telegram's internal proxy methods. HTTPS feeds use the platform network stack outside Telegram routing. HTTP(S) uses an authenticated IPv4 loopback SOCKS5 listener with a per-listener random password. It accepts numeric IPv4/IPv6 destinations and opens CONNECT tunnels. HTTPS verifies the upstream certificate and hostname. Plain HTTP exposes Basic credentials and target addresses to the network. Prefer HTTPS.
+
+## Build and verification
+
+Install the repository dependencies with Bun, use JDK 17+ and Android SDK platform 35 with build-tools 35.0.0, and set ANDROID_HOME. The build also accepts ANDROID_JAR, D8, R8_JAR and ECJ_JAR overrides. From this directory run:
+
+```sh
+bun inu check
+bun inu build
+bash test/run.sh
+```
+
+The tests use Node 24, a mock plugin host, and local HTTP and TLS servers. Install dist/proxy-tools.inu.js on a test device to verify the host's internal class names, account routing, native checks, VPN transitions, background suspension and restoration on disable. The host can change internal APIs between releases.

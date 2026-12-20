@@ -79,6 +79,13 @@
         "@inugram/plugin-types": "workspace:*",
       },
     },
+    "plugins/features/proxy-tools": {
+      "name": "@entiny-plugins/proxy-tools",
+      "devDependencies": {
+        "@inugram/cli": "workspace:*",
+        "@inugram/plugin-types": "workspace:*",
+      },
+    },
     "plugins/features/reg-date": {
       "name": "@entiny-plugins/reg-date",
       "devDependencies": {
@@ -189,6 +196,8 @@
     "@entiny-plugins/no-vibration": ["@entiny-plugins/no-vibration@workspace:plugins/features/no-vibration"],
 
     "@entiny-plugins/presence-dots": ["@entiny-plugins/presence-dots@workspace:plugins/features/presence-dots"],
+
+    "@entiny-plugins/proxy-tools": ["@entiny-plugins/proxy-tools@workspace:plugins/features/proxy-tools"],
 
     "@entiny-plugins/reg-date": ["@entiny-plugins/reg-date@workspace:plugins/features/reg-date"],
 

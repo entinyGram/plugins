@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict'
+import { format, lines, parse } from '../src/list.ts'
+
+const inputs = [
+  'https://u:p%40ss@proxy.example:443',
+  'http://[::1]:8080',
+  'tg://socks?server=example.org&port=1080&user=u&pass=p',
+  'https://t.me/proxy?server=example.org&port=443&secret=' + 'ab'.repeat(16),
+]
+for (const s of inputs) assert.deepEqual(parse(format(parse(s))), parse(s))
+assert.equal(lines(inputs.concat(inputs).join('\r\n')).length, 4)
+assert.deepEqual(lines(btoa(inputs.join('\n'))), lines(inputs.join('\n')))
+for (const s of ['', 'file:///tmp/1', 'https://host/path', 'tg://proxy?server=a&port=443',
+  'http://a:0', 'http://x\nbad', 'http://u%00:p@x', 'tg://socks?server=a&port=65536',
+  Array.from({ length: 201 }, (_, i) => 'https://h' + i).join('\n')]) assert.throws(() => lines(s))
+console.log('Proxy parsing, round trips, deduplication and rejection tests passed')
