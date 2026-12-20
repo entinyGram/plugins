@@ -136,6 +136,8 @@ test('preview renders a copy, cancels cleanly and only Apply persists a route', 
   await listen()
   expect(played?.length).toBe(32000)
   const wet = played
+  page.items().find((item: any) => item.id === 'calls.intensity').onChange(50)
+  expect(release).toBe(1)
   page.onClose()
   expect(release).toBe(1)
   expect(select('calls').selected).toBe(0)

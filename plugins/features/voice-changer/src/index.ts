@@ -113,7 +113,10 @@ const page = inu.ui.settingsPage({
         inu.ui.slider({
           id: route + '.' + key, text: t(key), min, max, step, default: fallback,
           value: read(route, j), label: n => n + (key === 'resonance' ? ' Hz' : '%'),
-          onChange: n => draft.set(route + '.' + key, String(n)),
+          onChange: n => {
+            stopPreview()
+            draft.set(route + '.' + key, String(n))
+          },
         })),
       inu.ui.button({ text: t('preview'), onClick: () => preview(settings(route)) }),
       inu.ui.button({ text: t('apply'), onClick: () => {
