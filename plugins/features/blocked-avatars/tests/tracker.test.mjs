@@ -51,6 +51,9 @@ test('opt-in, duplicate suppression, targeting, account isolation and block dire
   Date.now = () => clock() + 120000
   try { await open() } finally { Date.now = clock }
   assert.equal(flagged(1, 2), true)
+  track(false)
+  assert.equal(flagged(1, 2), false)
+  track(true)
   assert.equal(flagged(4, 2), false)
   assert.equal(row(3), undefined)
   assert.equal(JSON.stringify(result), original)

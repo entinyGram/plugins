@@ -55,7 +55,7 @@ export function track(enabled: boolean) {
 }
 
 function valid(owner: number, id: number) {
-  return Number.isSafeInteger(id) && id > 0 && id !== owner
+  return Number.isSafeInteger(owner) && owner > 0 && Number.isSafeInteger(id) && id > 0 && id !== owner
 }
 
 function touch(owner: number, id: number): Evidence | undefined {
@@ -77,6 +77,7 @@ function touch(owner: number, id: number): Evidence | undefined {
 }
 
 export function flagged(owner: number, id: number) {
+  if (!active || !valid(owner, id)) return false
   const k = key(owner, id)
   const r = records.get(k)
   if (!r || r.excluded) return false
