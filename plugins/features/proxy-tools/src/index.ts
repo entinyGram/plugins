@@ -1,3 +1,4 @@
+import { quick, copy } from './quick.js'
 import encoded from './dex.js'
 import { lines, parse } from './list.js'
 
@@ -16,11 +17,19 @@ const retry = new Map<string, number>()
 const latency = new Map<string, string>()
 const ui = inu.ui
 
-function engine() {
-  if (!manager) {
+let loaded = false
+function load() {
+  if (!loaded) {
     if (Number(inu.jvm.cls('android.os.Build$VERSION').getStaticField('SDK_INT')) < 26) throw Error()
     const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0))
     inu.jvm.loadDex(bytes)
+    loaded = true
+  }
+}
+
+function engine() {
+  if (!manager) {
+    load()
     const Manager = inu.jvm.cls('eg.proxy.Manager')
     manager = new Manager(inu.jvm.cls('org.telegram.messenger.ApplicationLoader').getStaticField('applicationContext'))
     manager.call('pause', data.pause)
@@ -143,6 +152,18 @@ async function confirmAction(title: string) {
   return await ui.prompt({ title, hint: 'Type YES to continue' }) === 'YES'
 }
 
+function connect(line: string) {
+  engine().call('select', ...params(line))
+  active = line
+  update()
+  page.invalidate()
+}
+
+const shortcuts = quick({
+  load, selected: () => active, connect, stop, refresh: () => page.invalidate(),
+  check: line => job('check', ...params(line)),
+})
+
 const page = ui.settingsPage({
   title: 'Proxy Tools',
   items: () => [
@@ -157,6 +178,7 @@ const page = ui.settingsPage({
         update()
       },
     }),
+    ...shortcuts.items(),
     button('Add proxy', async () => {
       const line = await ui.prompt({ title: 'Proxy URL', hint: 'https://host:port or tg://proxy?…' })
       if (line) add(line)
@@ -208,13 +230,11 @@ const page = ui.settingsPage({
       subtitle: (line === active ? 'Selected · ' : '') + 'Tap to use · hold for options',
       onClick: () => {
         try {
-          engine().call('select', ...params(line))
-          active = line
-          update()
-          page.invalidate()
+          connect(line)
         } catch { ui.toast('Cannot apply proxy on this Android build') }
       },
       onSecondaryClick: anchor => anchor.openMenu([
+        { text: 'Copy link', onClick: () => copy(line) },
         { text: 'Check', onClick: () => { void check([line]).catch(() => ui.toast('Check failed')) } },
         ...(data.manual.includes(line) ? [{ text: 'Remove manual entry', onClick: () => {
           if (active === line) stop()
@@ -232,6 +252,6 @@ inu.onUnload(() => {
   closed = true
   clearInterval(clock)
   clearInterval(watch)
-  manager?.call('close')
+  try { shortcuts.close() } finally { manager?.call('close') }
 })
 schedule()

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-node test/list.mjs
+node --import tsx test/list.mjs
 node test/settings.mjs
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT

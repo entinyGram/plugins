@@ -7,6 +7,17 @@ Optional proxy controls for entinyGram on Android 8 or later. This plugin leaves
 - Stop restores the proxy currently saved by entinyGram. Plugin selection is session-only. Refresh never silently switches a live connection, even if the feed drops or rotates its credentials. Stop or select a new entry to change routes. Avoid simultaneous changes in the app's own proxy settings.
 - VPN pause is optional. It disables the Telegram proxy while Android reports a VPN on the default network, then reapplies the selected route. Detection polls every second and may miss split tunnels. This can expose direct traffic during transitions. It is not a kill switch. Explicit checks and feed updates still contact their destinations.
 
+## Quick actions in 1.1
+
+Inspired by Proxy Save Pro 1.6.0 by @fox77e. The plugin implements these actions directly and does not require the other plugin. Disable overlapping sheet extensions before testing.
+
+- Open a Telegram SOCKS or MTProto link. On supported layouts the extra row offers Copy, Connect/Disconnect and Save/Delete. Tap the latency badge to retry. Showing the row starts a network check. The original host controls remain available.
+- Save and Delete affect the app's saved list. Connect saves the entry there and applies a session route through Proxy Tools. Disconnecting a plugin route restores the app's saved route. Disconnecting an active native route explicitly disables it in app preferences.
+- Use the message bubble or selection menu for the first valid Telegram proxy link. A global clipboard shortcut and manual link prompt offer the same choices. Hold a Proxy Tools entry to copy a link, including any credentials.
+- The settings page shows the native list count and active endpoint. Sheet controls and message menus are independent switches. Sponsor text hiding is off by default and scoped to supported proxy dialogs. Reopen the sheet after changing these switches.
+
+The sheet requires unsafe.xposed. If hooks are unavailable, the clipboard, message and settings actions remain accessible. The messages grant checks selected message text locally. No message bodies are saved. Clipboard reads and writes only follow explicit actions. Copied links can contain passwords and MTProto secrets.
+
 ## Formats
 
 One URL per line. Blank lines and lines beginning with # are ignored. Whole-list Base64 is supported. Use percent encoding for credentials.

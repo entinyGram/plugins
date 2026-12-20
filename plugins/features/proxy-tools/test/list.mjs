@@ -14,3 +14,12 @@ for (const s of ['', 'file:///tmp/1', 'https://host/path', 'tg://proxy?server=a&
   'http://a:0', 'http://x\nbad', 'http://u%00:p@x', 'tg://socks?server=a&port=65536',
   Array.from({ length: 201 }, (_, i) => 'https://h' + i).join('\n')]) assert.throws(() => lines(s))
 console.log('Proxy parsing, round trips, deduplication and rejection tests passed')
+
+import { extract, share } from '../src/links.ts'
+const socks = 'socks5://u:p%40ss@proxy.example:1080'
+assert.equal(extract('متن (http://www.telegram.me/socks?server=proxy.example&port=1080&user=u&pass=p%40ss).'), socks)
+assert.equal(extract(share(socks)), socks)
+assert.equal(extract(share(format(parse(inputs[3])))), format(parse(inputs[3])))
+assert.equal(extract('https://bad.example/t.me/socks?server=a&port=80'), undefined)
+assert.equal(extract('https://t.me/socks?server=a&port=0'), undefined)
+assert.equal(extract('tg://proxy?server=a&port=443 ' + share(socks)), socks)

@@ -11,21 +11,57 @@ class Manager {
     if (name === 'state') return 'Active'
   }
 }
+let msg, globalAction, choice, copied, reads = 0, panelArgs, disposed = 0
+const hooks = {}
+const saved = []
+const flags = new Map()
+const dispose = () => { disposed++ }
+const settings = { call: method => ({
+  getAddress: 'p.test', getPort: 1080, getSecret: '', getUser: 'name', getPassword: 'a@b',
+})[method] }
+const classes = {
+  'java.lang.Thread': { callStatic: () => ({ call: () => 1 }) },
+  'android.net.Uri': { callStatic: (_, uri) => uri },
+  'org.telegram.utils.proxy.ProxySettings': { callStatic: () => settings },
+  'org.telegram.messenger.SharedConfig$ProxyInfo': class {
+    constructor(s) { this.getField = () => s }
+  },
+  'org.telegram.messenger.SharedConfig': {
+    callStatic(name, item) {
+      if (name === 'addProxy') saved.push(item)
+      if (name === 'deleteProxy') saved.splice(saved.indexOf(item), 1)
+    },
+    getStaticField: () => ({ call: (name, i) => name === 'size' ? saved.length : saved[i] }),
+  },
+  'eg.proxy.QuickPanel': {
+    callStatic(name, ...args) {
+      if (name === 'attach') panelArgs = args
+      return { call() {} }
+    },
+  },
+}
+const link = 'https://t.me/socks?server=p.test&port=1080&user=name&pass=a%40b'
 const inu = {
+  xposed: { hookAllOverloads(c, name, hook) { hooks[name] = hook; return dispose } },
+  icons: { common: x => x },
+  clipboard: { read() { reads++; return link }, write(s) { copied = s } },
+  registerMessageAction(a) { msg = a; return dispose },
+  registerGlobalAction(a) { globalAction = a; return dispose },
   onUnload: fn => { unload = fn },
   registerSettings: p => { page = p },
   ui: {
+    chooser: async () => choice, header: text => ({ text }), separator: text => ({ text }),
     button: x => x, check: x => x, settingsPage: p => ({ ...p, invalidate() {} }),
-    prompt: async () => answer, toast: msg => { throw Error(msg) },
+    prompt: async () => answer, toast: msg => { if (msg.includes("unavailable")) throw Error(msg) },
   },
   jvm: {
-    cls: name => name === 'eg.proxy.Manager' ? Manager : { getStaticField: () => 35 },
+    runnable: fn => fn, cls: name => classes[name] || (name === 'eg.proxy.Manager' ? Manager : { getStaticField: () => 35 }),
     loadDex: bytes => assert.equal(String.fromCharCode(...bytes.slice(0, 3)), 'dex'),
   },
 }
 runInNewContext(readFileSync('dist/proxy-tools.inu.js', 'utf8'), {
   inu, atob, URL, TextEncoder, TextDecoder, clearInterval,
-  localStorage: { getItem: () => null, setItem: (_, value) => { config = JSON.parse(value) } },
+  localStorage: { getItem: key => flags.get(key), setItem: (key, value) => { if (key === 'config') config = JSON.parse(value); else flags.set(key, value) } },
   setTimeout: fn => queueMicrotask(fn),
   setInterval: (fn, ms) => { if (ms === 60000) tick = fn },
 })
@@ -53,6 +89,52 @@ response = 'Failed'
 await find('Check all').onClick()
 assert.equal(find('1. HTTPS').value, 'Failed')
 await find('Stop').onClick()
+assert.deepEqual(calls.slice(-2).map(c => c[0]), ['stop', 'state'])
+const context = { messages: [{text: 'first'}, {text: 'See (' + link + ').'}] }
+assert.equal(msg.visible(null), false)
+assert.equal(msg.visible(context), true)
+assert.equal(msg.visible({messages: [{text: 'https://example.org'}]}), false)
+find('Proxy shortcut').onChange(false)
+assert.equal(msg.visible(context), false)
+find('Proxy shortcut').onChange(true)
+assert.equal(reads, 0)
+choice = 1
+globalAction.callback()
+const flush = () => new Promise(resolve => setImmediate(resolve))
+await flush()
+assert.equal(reads, 1)
+assert.equal(copied, link)
+choice = 0
+msg.callback(context)
+await flush()
+assert.equal(saved.length, 1)
+const sheet = () => hooks.setCustomView.before({args: [{}]})
+sheet()
+assert.equal(panelArgs, undefined)
+hooks.showProxyAlert.before({args: [settings]})
+sheet()
+hooks.showProxyAlert.after()
+await flush()
+assert.deepEqual(panelArgs.slice(1,3), [true, false])
+panelArgs[5]()
+await flush()
+assert.equal(saved.length, 0)
+panelArgs[4]()
+await flush()
+assert.equal(saved.length, 1)
+assert.equal(calls.at(-2)[0], 'select')
+panelArgs[4]()
+await flush()
+panelArgs[7]()
+await flush()
+const count = calls.length
+panelArgs[4]()
+await flush()
+assert.equal(calls.length, count)
+panelArgs = undefined
+sheet()
+assert.equal(panelArgs, undefined)
 unload()
+assert.equal(disposed, 4)
 assert.deepEqual(calls.slice(-3).map(c => c[0]), ['stop', 'state', 'close'])
 console.log('Bundle settings and mock engine lifecycle passed')
