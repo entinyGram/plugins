@@ -1,3 +1,4 @@
+import { decodeJava } from "./decode-java.test-util.js"
 import { expect, mock, test } from 'bun:test'
 
 const files = new Map<string, Uint8Array>()
@@ -33,7 +34,7 @@ mock.module('../jvm.js', () => ({
   FileInputStream: class extends Stream { constructor(file: File) { super(files.get(file.path)!) } },
   JString: class {
     value: string
-    constructor(bytes: Uint8Array, charset: string) { this.value = new TextDecoder(charset).decode(bytes) }
+    constructor(bytes: Uint8Array, charset: string) { this.value = decodeJava(bytes, charset) }
     toString() { return this.value }
     call() { return this.value }
   },
@@ -41,7 +42,7 @@ mock.module('../jvm.js', () => ({
 mock.module('../i18n.js', () => ({ t: (key: string) => key, tf: (key: string) => key }))
 globalThis.inu = { jvm: {
   cls: (name: string) => name === 'java.lang.String' ? class {
-    constructor(bytes: Uint8Array, charset: string) { return new String(new TextDecoder(charset).decode(bytes)) as any }
+    constructor(bytes: Uint8Array, charset: string) { return new String(decodeJava(bytes, charset)) as any }
   } : ({ copyOf: (buffer: Uint8Array, count: number) => buffer.slice(0, count) }),
   routine: (body: Function) => body,
   defineClass: (spec: any) => ({ callStatic: (name: string, ...args: any[]) => spec.staticMethods[name].body(...args) }),
@@ -229,6 +230,8 @@ test('page boundaries and long lines preserve the entire document', () => {
 })
 
 test('format detection ignores inherited properties and unrelated PDF substrings', () => {
+  expect(detectFormat('file.tar.gz ', 'text/plain')).toBeNull()
+  expect(detectFormat('file.PDF ', 'application/octet-stream')).toBe('pdf')
   expect(detectFormat('file.constructor', 'application/pdf')).toBe('pdf')
   expect(detectFormat('file.__proto__')).toBe('sniff')
   expect(detectFormat('file.xyz', 'constructor')).toBeNull()

@@ -203,7 +203,7 @@ export function fileExt(name: string): string {
 }
 
 export function detectFormat(name: string, mime?: string | null): string | null {
-  const low = name.toLowerCase()
+  const low = name.trim().toLowerCase()
   const ml = (mime ?? '').split(';')[0].trim().toLowerCase()
   if (['application/x-tar', 'application/gzip', 'application/x-gzip', 'application/x-bzip2', 'application/x-xz'].includes(ml)) return null
   if (/\.(?:tar(?:\.(?:gz|bz2|xz))?|tgz|tbz2|txz)$/.test(low)) return null

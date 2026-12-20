@@ -1,3 +1,4 @@
+import { decodeJava } from "./decode-java.test-util.js"
 import { beforeEach, expect, mock, test } from 'bun:test'
 
 // Run this suite separately from io.test.ts: these module mocks intentionally
@@ -12,7 +13,7 @@ let failRead = false
 const encode = (value: string) => new TextEncoder().encode(value)
 globalThis.inu = { jvm: {
   cls: () => class {
-    constructor(bytes: Uint8Array, charset: string) { return new String(new TextDecoder(charset).decode(bytes)) as any }
+    constructor(bytes: Uint8Array, charset: string) { return new String(decodeJava(bytes, charset)) as any }
   },
   routine: (body: Function) => body,
   defineClass: (spec: any) => ({ callStatic: (name: string, ...args: any[]) => spec.staticMethods[name].body(...args) }),
@@ -31,7 +32,7 @@ mock.module('../jvm.js', () => ({
   JFile: class { constructor(public path: string) {} },
   JString: class {
     value: string
-    constructor(bytes: Uint8Array, charset: string) { this.value = new TextDecoder(charset === 'latin1' ? 'windows-1252' : charset).decode(bytes) }
+    constructor(bytes: Uint8Array, charset: string) { this.value = decodeJava(bytes, charset === 'latin1' ? 'windows-1252' : charset) }
     toString() { return this.value }
     call() { return this.value }
   },

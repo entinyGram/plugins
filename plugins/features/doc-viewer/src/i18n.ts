@@ -148,7 +148,6 @@ const STRINGS = {
     uk: 'Не вимикати екран під час перегляду',
     en: 'Keep screen on while viewing',
     ru: 'Не гасить экран при просмотре',
-    fa: 'روشن',
     fa: 'روشن نگه داشتن صفحه هنگام مطالعه',
   },
   setting_wrap: {
@@ -161,7 +160,6 @@ const STRINGS = {
     uk: 'Форматувати JSON з відступами',
     en: 'Format JSON with indentation',
     ru: 'Форматировать JSON с отступами',
-    fa: 'روشن',
     fa: 'فرمت‌بندی مرتب JSON با فاصله‌گذاری',
   },
   setting_csv_table: {
@@ -293,7 +291,6 @@ const STRINGS = {
     en: 'Search…',
     ru: 'Поиск…',
     fa: 'جستجو…',
-    fa: 'جستجو',
   },
   menu_search_reset: {
     uk: 'Скинути пошук',
@@ -306,7 +303,6 @@ const STRINGS = {
     en: 'Jump to page…',
     ru: 'Перейти к странице…',
     fa: 'رفتن به صفحه…',
-    fa: 'برو',
   },
   menu_start: {
     uk: 'На початок',
@@ -453,7 +449,6 @@ const STRINGS = {
     en: 'Resolution',
     ru: 'Разрешение',
     fa: 'وضوح',
-    fa: 'روشن',
   },
   info_encoding: {
     uk: 'Кодування',
@@ -644,7 +639,6 @@ const STRINGS = {
     en: '(empty presentation)',
     ru: '(пустая презентация)',
     fa: '(ارائه خالی است)',
-    fa: 'روشن',
   },
   csv_cut: {
     uk: '… показано перші {0} рядків',
@@ -687,7 +681,6 @@ const STRINGS = {
     en: 'No text found in book',
     ru: 'В книге нет текста',
     fa: 'متنی در کتاب یافت نشد',
-    fa: 'تأیید',
   },
   err_unknown_format: {
     uk: 'Невідомий формат документа: {0}',
