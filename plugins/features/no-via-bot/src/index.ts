@@ -90,6 +90,7 @@ const page = inu.ui.settingsPage({
       onChange(value: boolean) {
         localStorage.setItem('enabled', value ? '1' : '0')
         enabled = value
+        if (!enabled) for (const frame of pending) restore(frame)
         page.invalidate()
       },
     })] : [inu.ui.separator(unsupported)]),
