@@ -65,6 +65,13 @@
         "@inugram/plugin-types": "workspace:*",
       },
     },
+    "plugins/features/no-via-bot": {
+      "name": "@entiny-plugins/no-via-bot",
+      "devDependencies": {
+        "@inugram/cli": "workspace:*",
+        "@inugram/plugin-types": "workspace:*",
+      },
+    },
     "plugins/features/no-vibration": {
       "name": "@entiny-plugins/no-vibration",
       "devDependencies": {
@@ -185,6 +192,8 @@
     "@entiny-plugins/custom-marks": ["@entiny-plugins/custom-marks@workspace:plugins/features/custom-marks"],
 
     "@entiny-plugins/doc-viewer": ["@entiny-plugins/doc-viewer@workspace:plugins/features/doc-viewer"],
+
+    "@entiny-plugins/no-via-bot": ["@entiny-plugins/no-via-bot@workspace:plugins/features/no-via-bot"],
 
     "@entiny-plugins/no-vibration": ["@entiny-plugins/no-vibration@workspace:plugins/features/no-vibration"],
 
