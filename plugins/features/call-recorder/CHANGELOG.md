@@ -1,3 +1,12 @@
+# 0.4.0 (experimental)
+
+- Add separate, one-shot video consent for a selected private caller.
+- Add group and conference layouts and enlarge the surviving feed in dual layouts.
+- Retry alternate platform encoders and reduce quality under storage pressure.
+- Commit independent MP4 clips every minute by default. Single-file mode remains selectable.
+- Show remaining quota, warn about low storage and try to finalize video before switching to audio.
+- Simulated tests only. Physical codec, EGL, storage and call routing validation remains pending.
+
 # 0.3.0 (experimental)
 
 - Add four private-call video layouts, persistent manual settings and three quality presets.

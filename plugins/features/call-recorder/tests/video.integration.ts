@@ -108,6 +108,7 @@ class File extends J {
 }
 let draws = 0,
   timestamp = 0
+const rectangles: number[][] = []
 const swaps: number[] = []
 const classes: Record<string, any> = {
   MediaCodec: { callStatic: () => new Encoder() },
@@ -136,7 +137,8 @@ const classes: Record<string, any> = {
   VideoCapturerDevice: { callStatic: () => new J() },
   EglRenderer: J,
   GlRectDrawer: class extends J {
-    drawOes() {
+    drawOes(...args: number[]) {
+      rectangles.push(args.slice(-4))
       draws++
     }
   },
@@ -151,7 +153,8 @@ const classes: Record<string, any> = {
   },
   GlUtil: { callStatic: () => 1 },
   GLES20: { callStatic() {} },
-  Array: { callStatic: (name: string, a: any) => (name === 'get' ? a[0] : []) },
+  Array: { callStatic: (name: string, a: any, i: number) =>
+    name === 'getLength' ? a.length : name === 'get' ? a[i] : [] },
   Float: { getStaticField: () => 0 },
   SurfaceTexture: class extends J {
     getTimestamp() {
@@ -248,3 +251,42 @@ late.push(new Uint8Array(3200))
 assert.equal(late.visible(), true)
 assert.equal(late.close(), true)
 console.log('PASS late stream picture')
+
+const group = new J()
+group.call = (method: string) => method === 'getGroupCall' ? {} : null
+group.fields.localSink = [new Sink('group-local')]
+const participants = [new Sink('group-remote')]
+group.fields.remoteSinks = { call: () => ({ call: () => participants }) }
+const dual = video(group as any, false, 'group.mp4', 2)
+dual.push(new Uint8Array(3200))
+assert.deepEqual(bindings.slice(-2), ['group-remote', 'group-local'])
+assert.deepEqual(rectangles.at(-1), [464, 16, 160, 120])
+participants.length = 0
+for (let i = 0; i < 11; i++) {
+  timestamp++
+  dual.push(new Uint8Array(3200))
+}
+assert.deepEqual(rectangles.at(-1), [0, 0, 640, 480])
+dual.close(false)
+console.log('PASS group local and remote binding, automatic single-feed layout')
+
+let alternate = 0
+const info = new J()
+info.call = (method: string) => ({
+  isEncoder: true, getSupportedTypes: ['video/avc'], getName: 'software.avc',
+} as any)[method]
+classes.MediaCodecList = { callStatic: (method: string) => method === 'getCodecCount' ? 1 : info }
+classes.MediaCodec = { callStatic(method: string, arg: string) {
+  if (method === 'createByCodecName') {
+    assert.equal(arg, 'software.avc')
+    alternate++
+  } else if (arg === 'video/avc') throw Error('default unavailable')
+  return new Encoder()
+} }
+const fallback = video(owner as any, true, 'alternate.mp4')
+assert.equal(alternate, 1)
+assert.equal(fallback.lowSpace(), false)
+;(globalThis as any).inu.fs.quota = () => 1000000
+assert.equal(fallback.lowSpace(), true)
+fallback.close(false)
+console.log('PASS alternate encoder and storage reserve')

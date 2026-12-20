@@ -34,6 +34,22 @@ mock.module('../src/capture.js', () => ({
     },
   }),
 }))
+const prefs = new Map<string, string>()
+const clips: { name: string, mode: number, quality: number }[] = []
+let low = false, picture = true
+mock.module('../src/video.js', () => ({
+  video(_: unknown, stream: boolean, name: string, mode: number, quality: number) {
+    clips.push({ name, mode, quality })
+    return {
+      visible: () => picture, lowSpace: () => low, push() {}, pause() {},
+      close(save: boolean) {
+        if (!save || !picture) return false
+        files.set(name, 1024)
+        return true
+      },
+    }
+  },
+}))
 let released = 0, choice = 3
 class Playback {
   call(name: string) {
@@ -44,14 +60,14 @@ class Playback {
 Object.assign(globalThis, {
   setInterval: (f: Function) => { tick = f; return 42 },
   clearInterval: (id: number) => { if (id === 42) tick = undefined },
-  localStorage: { getItem: () => null },
+  localStorage: { getItem: (k: string) => prefs.get(k) ?? null },
   inu: { xposed:{hookMethod(){}},
     jvm: { cls: (name: string) => name === 'android.media.AudioTrack' ? Playback : ({ getStaticField: () => 26 }), runnable: (f: Function) => f },
     account: () => ({ userId: user, id: 1, isCurrent: () => true,
       sendMessage() { sent++ } }),
-    registerSettings: (p: any) => { page = p }, onUnload() {},
+    registerGlobalAction() {}, registerChatAction() {}, registerSettings: (p: any) => { page = p }, onUnload() {},
     fs: {
-      read: () => new Uint8Array(320), rm: () => deleted++, exists: (p: string) => files.has(p), usage: () => [...files.values()].reduce((a,b) => a+b, 0),
+      read: () => new Uint8Array(320), rm: (path: string) => { files.delete(path); deleted++ }, exists: (p: string) => files.has(p), usage: () => [...files.values()].reduce((a,b) => a+b, 0),
       quota: () => quota, write: (p: string, data: Uint8Array) => files.set(p, data.length),
       append: (p: string, data: Uint8Array) => files.set(p, files.get(p)! + data.length),
       readdir: () => [...files.keys()], stat: (p: string) => ({ size: files.get(p) }),
@@ -165,3 +181,56 @@ assert.equal(tick, undefined)
 assert.equal(released, 2)
 assert.equal(sent, 0)
 console.log('PASS stalled playback cleanup, stale timer and no peer notice throughout')
+
+assert.equal(clips.length, 0)
+rtmp = false
+files.clear()
+prefs.set('layout', '3')
+prefs.set('quality', '2')
+quota = 18000000
+now += 5000
+await click('Auto-record with video')
+prefs.set('layout', '1')
+active = true
+tick!()
+await Bun.sleep(0)
+assert.equal(clips[0].mode, 3)
+assert.equal(clips[0].quality, 0)
+function advance(count: number) {
+  for (let i = 0; i < count; i++) {
+    now += 130
+    tick!()
+  }
+}
+advance(462)
+assert.equal(clips.length, 2)
+// Even without calling Stop the first MP4 is already committed.
+assert.deepEqual([...files.keys()], [clips[0].name])
+picture = false
+advance(462)
+assert.equal(clips.length, 3)
+assert.ok(files.has(clips[0].name))
+assert.ok([...files.keys()].some(p => p.endsWith('.pcm')))
+picture = true
+low = true
+advance(1)
+assert.ok(files.has(clips[2].name))
+advance(2)
+assert.ok(tick)
+await click('Stop and save')
+assert.equal(clips.length, 3)
+assert.equal(sent, 0)
+console.log('PASS one-shot video layout, quality reduction, independent checkpoints, missing picture and low space')
+
+files.clear()
+low = false
+prefs.set('video', 'on')
+prefs.set('checkpoint', 'off')
+now += 5000
+await click('Record current')
+advance(500)
+assert.equal(clips.length, 4)
+assert.ok(!files.has(clips[3].name))
+await click('Stop and save')
+assert.deepEqual([...files.keys()], [clips[3].name])
+console.log('PASS optional single-file mode')

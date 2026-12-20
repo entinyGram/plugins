@@ -16,6 +16,13 @@ export function layout(mode: number, w: number, h: number) {
   return [full]
 }
 
+export function fit(width: number, height: number, w: number, h: number) {
+  const scale = Math.min(w / width, h / height)
+  const x = Math.round(width * scale)
+  const y = Math.round(height * scale)
+  return [(w - x) >> 1, (h - y) >> 1, x, y]
+}
+
 type Source = { sinks: JavaObject; add: string; remove: string }
 function safely(f: () => void) {
   try {
@@ -35,7 +42,7 @@ export function composite(surface: JavaObject, mode: number, quality: number, re
   const [w, h] = sizes[quality]
   const egl = base.callStatic('create', shared, config)
   const cleanup: (() => void)[] = []
-  const feeds: { update: (ms: number) => boolean; detach: () => void }[] = []
+  const feeds: { update: (ms: number) => boolean; paint: (single: boolean) => void; detach: () => void }[] = []
   function close() {
     safely(() => egl.call('makeCurrent'))
     for (const fn of cleanup.splice(0).reverse()) safely(fn)
@@ -103,8 +110,11 @@ export function composite(surface: JavaObject, mode: number, quality: number, re
           }
           if (!bound || !stamp || ms - fresh > 1500) return false
           texture.call('getTransformMatrix', matrix)
-          drawer.call('drawOes', id, matrix, width, height, ...rect)
           return true
+        },
+        paint(single) {
+          const target = single ? fit(width, height, w, h) : rect
+          drawer.call('drawOes', id, matrix, width, height, ...target)
         },
       })
     })
@@ -119,8 +129,9 @@ export function composite(surface: JavaObject, mode: number, quality: number, re
         try {
           gl.callStatic('glClearColor', 0, 0, 0, 1)
           gl.callStatic('glClear', 16384)
-          let visible = false
-          for (const feed of feeds) visible = feed.update(ms) || visible
+          const ready = feeds.filter(feed => feed.update(ms))
+          const visible = ready.length > 0
+          for (const feed of ready) feed.paint(ready.length === 1 && feeds.length > 1)
           egl.call('swapBuffers(J)V', ms * 1000000)
           return visible
         } finally {

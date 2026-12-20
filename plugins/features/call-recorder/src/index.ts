@@ -33,6 +33,7 @@ type Session = {
   confirmed?: boolean
   notified?: boolean
   spaceCheck?: number
+  warned?: boolean
   owner: JavaObject
   user: number
   path: string
@@ -42,6 +43,10 @@ type Session = {
   heard: boolean
   resuming?: boolean
   session: number
+  checkpoint: boolean
+  segmentStart: number
+  savedClips: number
+  retainedAudio: number
   videoEnabled: boolean
   mode: number
   quality: number
@@ -97,7 +102,8 @@ function displayStatus(s: Session) {
     Math.floor(s.total / 100) +
     ' s · ' +
     Math.ceil((s.total * block) / 1024) +
-    ' KB'
+    ' KB PCM processed' +
+    (s.savedClips ? ' · ' + s.savedClips + ' MP4 saved' : '')
   )
 }
 function refreshStatus(s: Session) {
@@ -190,16 +196,31 @@ function detachVideo(s: Session, save = true) {
   }
 }
 
+// Leave space for the cache-to-plugin copy and buffered audio on a shared volume.
+function remaining(owner: JavaObject) {
+  let space = inu.fs.quota() - inu.fs.usage()
+  attempt(() => {
+    const disk = Number(owner.call('getCacheDir').call('getUsableSpace'))
+    if (Number.isFinite(disk) && disk >= 0) space = Math.min(space, disk)
+  })
+  return space
+}
+
 function openVideo(s: Session) {
   if (!s.videoEnabled) return
   try {
+    const free = remaining(s.owner)
+    if (free < 4000000) throw Error('Low space')
     const name = s.user + '-' + Date.now() + '.mp4'
     if (inu.fs.exists(name)) throw Error('Name collision')
     for (let q = s.quality; q >= 0; q--) {
       try {
+        // Prefer a quality that leaves room for one minute of PCM and mux overhead.
+        if (q && free < sizes[q][2] * 60 / 8 + 5000000) continue
         s.movie = video(s.owner, s.session > 0, name, s.mode, q)
         s.mp4 = name
         if (q !== s.quality) toast('Video reduced to ' + sizes[q][1] + 'p')
+        s.quality = q
         return
       } catch (e) {
         if (!q) throw e
@@ -209,6 +230,25 @@ function openVideo(s: Session) {
     s.videoEnabled = false
     toast('Video unavailable. Continuing with audio only.')
   }
+}
+
+function checkpoint(s: Session) {
+  detachVideo(s, s.heard)
+  if (s.mp4 && inu.fs.exists(s.mp4) && inu.fs.stat(s.mp4).size > 0) {
+    s.savedClips++
+    for (const path of s.paths) attempt(() => inu.fs.rm(path))
+  } else {
+    // Keep the PCM if no camera delivered frames or finalization failed.
+    if (s.heard) s.retainedAudio += s.paths.length
+    else for (const path of s.paths) attempt(() => inu.fs.rm(path))
+  }
+  s.mp4 = undefined
+  s.segmentStart = s.total
+  s.paths = []
+  s.blocks = 0
+  s.path = s.user + '-' + Date.now() + '.pcm'
+  if (inu.fs.exists(s.path)) throw Error('Name collision')
+  openVideo(s)
 }
 
 function append(s: Session, final = false) {
@@ -241,6 +281,16 @@ function append(s: Session, final = false) {
       s.videoEnabled = false
       detachVideo(s, false)
       toast('Video stopped. Audio continues.')
+      return
+    }
+    if (!final && s.movie.lowSpace()) {
+      detachVideo(s, s.heard)
+      s.videoEnabled = false
+      if (s.mp4) s.savedClips++
+      s.mp4 = undefined
+      toast('Low storage. Keeping recovery audio and stopping video.')
+    } else if (!final && s.checkpoint && s.total - s.segmentStart >= 6000) {
+      checkpoint(s)
     }
   }
 }
@@ -259,18 +309,20 @@ function finish(reason = '') {
   }
   let result
   try {
-    if (!s.total || !s.heard) {
-      if (s.blocks && inu.fs.exists(s.path)) inu.fs.rm(s.path)
+    if (s.total === s.segmentStart && s.total > 0) {
+      result = 'Recording stopped.'
+    } else if (!s.total || !s.heard) {
+      for (const path of s.paths) attempt(() => inu.fs.rm(path))
       result = 'No confirmed call audio.'
     } else if (!reason && s.videoEnabled && s.mp4 && inu.fs.exists(s.mp4) && inu.fs.stat(s.mp4).size > 0) {
-      result = 'MP4 saved · ' + (s.total / 100).toFixed(1) + ' s'
+      result = 'MP4 saved · ' + ((s.total - s.segmentStart) / 100).toFixed(1) + ' s'
       for (const path of s.paths) attempt(() => inu.fs.rm(path))
     } else {
       const files = s.paths.filter((p) => inu.fs.exists(p) && inu.fs.stat(p).size > 0)
       const size = files.reduce((n, p) => n + Number(inu.fs.stat(p).size), 0)
       result =
         size > 0
-          ? (!reason && size === s.total * block ? 'Audio saved' : 'Partial audio') +
+          ? (!reason && size === (s.total - s.segmentStart) * block ? 'Audio saved' : 'Partial audio') +
             ' · ' +
             (size / 32000).toFixed(1) +
             ' s · ' +
@@ -281,7 +333,10 @@ function finish(reason = '') {
   } catch {
     result = 'Could not verify files. Check local recordings.'
   }
-  const msg = (reason + ' ' + result).trim()
+  const summary = s.savedClips || s.retainedAudio
+    ? 'Earlier parts: ' + s.savedClips + ' MP4, ' + s.retainedAudio + ' audio. '
+    : ''
+  const msg = (summary + reason + ' ' + result).trim()
   rememberStatus(s.user, msg)
   notice(null)
   if (!unloaded) {
@@ -344,7 +399,12 @@ function tick(s: Session) {
     if (s.capture && (!s.spaceCheck || Date.now() >= s.spaceCheck)) {
       s.spaceCheck = Date.now() + 2000
       s.stage = 'storage check'
-      if (inu.fs.quota() - inu.fs.usage() < 96000) finish('Storage limit reached.')
+      const free = remaining(s.owner)
+      if (free < 192000) finish('Storage limit reached.')
+      else if (free < 5000000 && !s.warned) {
+        s.warned = true
+        toast('Less than 5 MB available. Stop and export recordings soon.')
+      }
     }
   } catch (e: any) {
     const known = [
@@ -369,11 +429,11 @@ async function start(auto?: Arm) {
     const account = inu.account()
     if (!owner || owner.call('getAccount') !== account.id)
       return reportStart('Open an active call or stream on this account first.')
-    if (inu.fs.quota() - inu.fs.usage() < 64e3) return reportStart('Export and delete old recordings first.')
+    if (remaining(owner) < 192000) return reportStart('Export and delete old recordings first.')
     const peer = owner.call('getGroupCall') == null ? owner.call('getUser') : null
     const peerId = peer ? Number(peer.getField('id')) : 0
     if (auto && !match(auto, account.userId, peerId, Date.now())) return
-    const withVideo = !auto && localStorage.getItem('video') === 'on'
+    const withVideo = auto ? auto.videoMode !== undefined : localStorage.getItem('video') === 'on'
     const stream = isStream(owner)
     if (auto && (stream || owner.call('isConference'))) return
     const group = !!owner.call('getGroupCall')
@@ -381,7 +441,7 @@ async function start(auto?: Arm) {
     const privateCall = !stream && !group && !conference
     if (privateCall && (!Number.isSafeInteger(peerId) || peerId <= 0))
       return reportStart('Could not identify the private call.')
-    const mode = privateCall ? setting('layout', modes.length) : 0
+    const mode = stream ? 0 : (auto?.videoMode ?? setting(privateCall ? 'layout' : 'groupLayout', modes.length))
     const valid = () =>
       !unloaded &&
       same(owner) &&
@@ -413,7 +473,7 @@ async function start(auto?: Arm) {
       return
     const session = stream ? await streamSession(owner) : 0
     if (!valid()) return
-    if (inu.fs.quota() - inu.fs.usage() < 64e3) return reportStart('Not enough storage to start.')
+    if (remaining(owner) < 192000) return reportStart('Not enough storage to start.')
     const path = account.userId + '-' + Date.now() + '.pcm'
     if (inu.fs.exists(path)) throw Error()
     const boost = stream ? localStorage.getItem('streamBoost') === 'on' : localStorage.getItem('voiceBoost') !== 'off'
@@ -426,6 +486,10 @@ async function start(auto?: Arm) {
       blocks: 0,
       heard: false,
       session,
+      checkpoint: localStorage.getItem('checkpoint') !== 'off',
+      segmentStart: 0,
+      savedClips: 0,
+      retainedAudio: 0,
       videoEnabled: withVideo,
       mode,
       quality: setting('quality', sizes.length),
@@ -655,23 +719,25 @@ function disarm() {
   armed = void 0
   if (!unloaded) page.invalidate()
 }
-async function arm() {
+async function arm(includeVideo = false) {
   if (live || pending || armed) return
   pending = true
   try {
     const user = inu.account().userId
     const peer = Number(await inu.ui.prompt({ title: 'Private caller’s numeric Telegram ID' }))
     if (!Number.isSafeInteger(peer) || peer <= 0 || user === peer) return
+    const videoMode = includeVideo ? setting('layout', modes.length) : undefined
     const ok = await inu.ui.dialog({
       title: 'Record next private call with ' + peer + '?',
       message:
-        'Audio starts automatically when a matching private call connects. No notice is sent. Expires in 15 minutes. No video.',
+        (videoMode === undefined ? 'Audio only. ' : 'Audio and video: ' + modes[videoMode] + ' when available. ') +
+        'Starts automatically on connection. Obtain permission first. No notice is sent. Expires in 15 minutes.',
       positive: 'Enable once',
       negative: 'Cancel',
     })
     if (ok !== 'positive' || unloaded || user !== inu.account().userId) return
     if (current()) return toast('Set up automatic recording before starting the call.')
-    armed = { user, peer, expires: Date.now() + 9e5 }
+    armed = { user, peer, videoMode, expires: Date.now() + 9e5 }
     toast('Auto-record ready for one matching call within 15 minutes.')
     watching = setInterval(() => {
       try {
@@ -713,7 +779,10 @@ const page = inu.ui.settingsPage({
           },
         }),
       ]
-    if (armed) return [inu.ui.button({ text: 'Cancel auto-record for ' + armed.peer, onClick: disarm })]
+    if (armed) {
+      const kind = armed.videoMode === undefined ? 'Audio' : 'Audio + video'
+      return [inu.ui.button({ text: 'Cancel auto-record for ' + armed.peer + ' · ' + kind, onClick: disarm })]
+    }
     const items = [inu.ui.separator('Local recordings · MP4 or 5-minute audio parts')]
     attempt(() => {
       const status = localStorage.getItem('result.' + inu.account().userId)
@@ -752,6 +821,13 @@ const page = inu.ui.settingsPage({
           onChange: (v) => localStorage.setItem('video', v ? 'on' : 'off'),
         }),
         picker('layout', 'Private call video', modes),
+        picker('groupLayout', 'Group and conference video', modes),
+        inu.ui.check({
+          id: 'checkpoint',
+          text: 'Save separate MP4 clips every minute for crash protection',
+          checked: localStorage.getItem('checkpoint') !== 'off',
+          onChange: (v) => localStorage.setItem('checkpoint', v ? 'on' : 'off'),
+        }),
         picker(
           'quality',
           'Video quality',
@@ -765,7 +841,8 @@ const page = inu.ui.settingsPage({
         }),
       )
       items.push(inu.ui.button({ text: 'Record current call or stream', onClick: () => start() }))
-      items.push(inu.ui.button({ text: 'Auto-record next private call…', onClick: arm }))
+      items.push(inu.ui.button({ text: 'Auto-record next private call…', onClick: () => arm() }))
+      items.push(inu.ui.button({ text: 'Auto-record with video once…', onClick: () => arm(true) }))
     } else items.push(inu.ui.separator('Current entinyGram plugins require Android 8 or later'))
     items.push(
       inu.ui.check({
@@ -776,11 +853,13 @@ const page = inu.ui.settingsPage({
       }),
     )
     try {
+      items.push(inu.ui.separator('Plugin space left · ' +
+        Math.floor((inu.fs.quota() - inu.fs.usage()) / 1048576) + ' MiB'))
       const prefix = inu.account().userId + '-'
       const files = inu.fs
         .readdir('.')
         .filter((p) => p.startsWith(prefix) && /^\d+-\d+\.(pcm|mp4)$/.test(p))
-        .reverse()
+        .sort((a, b) => Number(b.split('-')[1].split('.')[0]) - Number(a.split('-')[1].split('.')[0]))
       items.push(
         inu.ui.separator(files.length ? 'Local files: ' + files.length : 'No local recordings for this account.'),
       )

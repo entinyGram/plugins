@@ -15,7 +15,7 @@ function source(owner: JavaObject, stream: boolean, local: boolean) {
   }
   const reflect = cls('java.lang.reflect.Array')
   let sinks
-  if (owner.call('getGroupCall')) {
+  if (!local && owner.call('getGroupCall')) {
     const values = owner.getField('remoteSinks').call('values').call('toArray')
     for (let i = 0; i < reflect.callStatic('getLength', values); i++) {
       const item = reflect.callStatic('get', values, i)
@@ -51,6 +51,26 @@ function persist(file: JavaObject, path: string) {
   } finally {
     input.call('close')
     if (inu.fs.exists(tmp)) inu.fs.rm(tmp)
+  }
+}
+
+// Try the platform default first. Some devices expose another usable
+// encoder (including software implementations) for the same MIME type.
+function* candidates(mime: string) {
+  yield ''
+  const list = cls('android.media.MediaCodecList')
+  const count = Number(list.callStatic('getCodecCount'))
+  const array = cls('java.lang.reflect.Array')
+  for (let i = 0; i < count; i++) {
+    const info = list.callStatic('getCodecInfoAt', i)
+    if (!info.call('isEncoder')) continue
+    const types = info.call('getSupportedTypes')
+    for (let j = 0; j < array.callStatic('getLength', types); j++) {
+      if (String(array.callStatic('get', types, j)).toLowerCase() === mime) {
+        yield String(info.call('getName'))
+        break
+      }
+    }
   }
 }
 
@@ -163,23 +183,47 @@ export function video(owner: JavaObject, stream: boolean, path: string, mode = 0
     a.call('setInteger', 'aac-profile', 2)
     a.call('setInteger', 'bitrate', 48000)
     for (const f of [v, a]) {
-      const enc = codec.callStatic('createEncoderByType', f.call('getString', 'mime'))
-      encoders.push(enc)
-      enc.call(
-        'configure(Landroid/media/MediaFormat;Landroid/view/Surface;Landroid/media/MediaCrypto;I)V',
-        f,
-        null,
-        null,
-        1,
-      )
-      if (f === v) surface = enc.call('createInputSurface')
-      enc.call('start')
+      const mime = String(f.call('getString', 'mime'))
+      let ready = false
+      const tried = new Set<string>()
+      for (const name of candidates(mime)) {
+        if (tried.has(name)) continue
+        let enc: JavaObject | undefined
+        try {
+          const next: JavaObject = name ? codec.callStatic('createByCodecName', name)
+            : codec.callStatic('createEncoderByType', mime)
+          enc = next
+          attempt(() => tried.add(String(next.call('getName'))))
+          next.call('configure(Landroid/media/MediaFormat;Landroid/view/Surface;Landroid/media/MediaCrypto;I)V',
+            f, null, null, 1)
+          if (f === v) surface = next.call('createInputSurface')
+          next.call('start')
+          encoders.push(next)
+          ready = true
+          break
+        } catch {
+          if (f === v && surface) {
+            attempt(() => surface!.call('release'))
+            surface = undefined
+          }
+          attempt(() => enc?.call('release'))
+        }
+      }
+      if (!ready) throw Error('No compatible encoder')
     }
     scene = composite(surface!, mode, quality, (local) => source(owner, stream, local))
     return {
       close,
       pause: () => scene!.pause(),
       visible: () => visible,
+      lowSpace() {
+        let free = inu.fs.quota() - inu.fs.usage()
+        attempt(() => {
+          const disk = Number(file.call('getUsableSpace'))
+          if (Number.isFinite(disk) && disk >= 0) free = Math.min(free, disk)
+        })
+        return Number(file.call('length')) + 2000000 >= free
+      },
       push(bytes: Uint8Array) {
         drain(1)
         drain(0)
@@ -196,7 +240,7 @@ export function video(owner: JavaObject, stream: boolean, path: string, mode = 0
         visible = scene!.draw(ms)
         picture ||= visible
         drain(0)
-        if (Number(file.call('length')) + 2000000 > inu.fs.quota() - inu.fs.usage()) throw Error('Low space')
+
         const audio = encoders[1]
         for (let pos = 0; pos < bytes.length;) {
           let id = audio.call('dequeueInputBuffer', 2000)
