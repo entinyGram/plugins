@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 
 const source = readFileSync(new URL('../../../../release/entinyGram-Chat-backups-1.0.0.inu.js', import.meta.url), 'utf8')
-for (const sdk of [23, 25, 26, 28, 33, 37]) {
+for (const sdk of [NaN, 25.5, 23, 25, 26, 28, 33, 37]) {
   test(`launcher API ${sdk}`, () => {
     const pages: string[] = []
     const errors: string[] = []
@@ -26,8 +26,9 @@ for (const sdk of [23, 25, 26, 28, 33, 37]) {
     runInNewContext(source, { inu, atob })
     expect(actions.length).toBe(3)
     for (const action of actions) action.onClick()
-    expect(dex).toEqual(sdk < 26 ? [] : ['dex\n'])
-    expect(pages).toEqual(sdk < 26 ? [] : ['create', 'import', 'archive'])
-    expect(errors.length).toBe(sdk < 26 ? 3 : 0)
+    const unsupported = !Number.isInteger(sdk) || sdk < 26
+    expect(dex).toEqual(unsupported ? [] : ['dex\n'])
+    expect(pages).toEqual(unsupported ? [] : ['create', 'import', 'archive'])
+    expect(errors.length).toBe(unsupported ? 3 : 0)
   })
 }

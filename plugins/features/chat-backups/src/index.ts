@@ -10,7 +10,8 @@ try {
 
 function open(mode: string) {
   try {
-    if (Number(inu.jvm.cls('android.os.Build$VERSION').getStaticField('SDK_INT')) < 26) {
+    const sdk = Number(inu.jvm.cls('android.os.Build$VERSION').getStaticField('SDK_INT'))
+    if (!Number.isInteger(sdk) || sdk < 26) {
       inu.ui.toast(fa ? 'نیاز به اندروید ۸ یا جدیدتر' : 'Android 8 or later required')
       return
     }
