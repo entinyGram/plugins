@@ -1,9 +1,10 @@
 import { quick, copy } from './quick.js'
+import { fastest } from './selection.js'
 import encoded from './dex.js'
 import { lines, parse } from './list.js'
 
 interface Feed { url: string, updated: number, entries: string[] }
-interface Data { manual: string[], feeds: Feed[], hours: number, pause: boolean }
+interface Data { manual: string[], feeds: Feed[], hours: number, minutes?: number, pause: boolean, automatic?: boolean, login?: boolean }
 let data: Data = JSON.parse(localStorage.getItem('config') || '{"manual":[],"feeds":[],"hours":0,"pause":false}')
 let manager: JavaObject | undefined
 let active = ''
@@ -12,6 +13,14 @@ let message = ''
 let serial = 0
 let checking = false
 let closed = false
+let generation = 0
+let lastSwitch = 0
+let nextScan = 0
+let loginVisible = false
+let loginReady = false
+let suspended = false
+const loginHooks: Array<() => void> = []
+const interval = () => data.minutes ?? data.hours * 60
 const pending = new Set<string>()
 const retry = new Map<string, number>()
 const latency = new Map<string, string>()
@@ -45,6 +54,7 @@ function save(next: Data) {
   if (all(next).length > 200 || next.feeds.length > 10) throw Error()
   localStorage.setItem('config', JSON.stringify(next))
   data = next
+  generation++
   for (const key of latency.keys()) if (!all().includes(key)) latency.delete(key)
   page.invalidate()
 }
@@ -75,6 +85,8 @@ function label(line: string) {
 }
 
 function stop() {
+  generation++
+  suspended = true
   manager?.call('stop')
   active = ''
   update()
@@ -115,30 +127,90 @@ async function refresh(url: string) {
   }
 }
 
-function schedule() {
-  if (!data.hours) return
-  for (const f of data.feeds) {
-    if (Date.now() - f.updated >= data.hours * 3600000 && Date.now() >= (retry.get(f.url) || 0))
-      void refresh(f.url)
+async function schedule() {
+  // A slow scan can outlast the refresh interval. Do not invalidate it on every tick.
+  if (closed || checking || pending.size) return
+  const minutes = interval()
+  if (minutes) {
+    const due = data.feeds.filter(f => Date.now() - f.updated >= minutes * 60000
+      && Date.now() >= (retry.get(f.url) || 0))
+    await Promise.all(due.map(f => refresh(f.url)))
   }
+  if (closed || !data.automatic || suspended || checking || pending.size || Date.now() < nextScan) return
+  if (!all().length) return
+  try { await check(all(), 'auto') }
+  finally { nextScan = Date.now() + (interval() || 20) * 60000 }
 }
 
-async function check(list: string[]) {
-  if (checking) return
+function runSchedule() {
+  void schedule().catch(() => { if (!closed) ui.toast('Automatic proxy check failed') })
+}
+
+async function check(list: string[], mode: 'check' | 'best' | 'auto' | 'login' = 'check') {
+  if (checking || closed) return
+  if (!list.length) {
+    if (mode === 'best') ui.toast('Add a proxy or source first')
+    return
+  }
+  const background = mode === 'auto' || mode === 'login'
+  if (background && (suspended || (data.pause && engine().call('vpnActive')))) return
+  const epoch = generation
+  const results = new Map<string, number>()
+  // A selected route may have disappeared from its source since the last refresh.
+  if (mode === 'auto' && active && !list.includes(active)) list.push(active)
   checking = true
   page.invalidate()
   try {
     async function run() {
-      while (list.length && !closed) {
+      while (list.length && !closed && epoch === generation) {
         const line = list.shift()!
-        latency.set(line, await job('check', ...params(line)))
+        const result = await job('check', ...params(line))
+        if (closed || epoch !== generation) return
+        latency.set(line, result)
+        if (/^\d+ ms$/.test(result)) results.set(line, Number.parseInt(result, 10))
         page.invalidate()
       }
     }
-    await Promise.all([run(), run()])
+    const workers = await Promise.all([run(), run()].map(task => task.then(() => true, () => false)))
+    if (workers.includes(false)) throw Error('Proxy check failed')
+    if (closed || mode === 'check' || epoch !== generation) return
+    if (mode === 'login' && (!loginVisible || !data.login || active)) return
+    if (background && (suspended || (data.pause && engine().call('vpnActive')))) return
+    const best = fastest(results, mode === 'auto' ? active : '', Date.now() - lastSwitch)
+    if (!best) message = 'No reachable proxy. Current settings kept.'
+    else if (best !== active && all().includes(best)) {
+      connect(best)
+      message = 'Selected ' + label(best) + ' · ' + results.get(best) + ' ms'
+    } else message = 'Kept current proxy'
   } finally {
     checking = false
     if (!closed) page.invalidate()
+  }
+}
+
+function installLoginHooks() {
+  if (loginReady) return
+  try {
+    const login = inu.jvm.cls('org.telegram.ui.LoginActivity')
+    loginHooks.push(inu.xposed.hookAllOverloads(login, 'onResume', {
+      after() {
+        loginVisible = true
+        if (!closed && data.login && !active && !suspended)
+          setTimeout(() => {
+            if (loginVisible && data.login && !active && !closed)
+              void check(all(), 'login').catch(() => {})
+          }, 0)
+      },
+    }))
+    loginHooks.push(inu.xposed.hookAllOverloads(login, 'onPause', {
+      before() {
+        loginVisible = false
+        if (data.login && !active) generation++
+      },
+    }))
+    loginReady = true
+  } catch {
+    for (const dispose of loginHooks.splice(0)) { try { dispose() } catch {} }
   }
 }
 
@@ -154,6 +226,9 @@ async function confirmAction(title: string) {
 
 function connect(line: string) {
   engine().call('select', ...params(line))
+  generation++
+  suspended = false
+  lastSwitch = Date.now()
   active = line
   update()
   page.invalidate()
@@ -203,13 +278,45 @@ const page = ui.settingsPage({
         save({ ...data, feeds: [...data.feeds, { url: u.href, entries: [], updated: 0 }] })
       await refresh(u.href)
     }, 'Fetched directly outside Telegram proxy settings. URLs and credentials are stored locally in plaintext.'),
+    button('Update all sources', async () => {
+      await Promise.all(data.feeds.map(feed => refresh(feed.url)))
+      if (!closed && data.automatic && !suspended) await check(all(), 'auto')
+    }, 'Failed updates keep the previous list. Hold a source below to remove it.', String(data.feeds.length)),
     button('Automatic refresh', async () => {
-      const v = await ui.prompt({ title: 'Hours (1–168), 0 disables', value: String(data.hours) })
+      const v = await ui.prompt({ title: 'Minutes (5–10080), 0 disables feed refresh', value: String(interval()) })
       if (v === null) return
-      if (!/^\d+$/.test(v) || +v > 168) throw Error()
-      save({ ...data, hours: +v })
-      schedule()
-    }, 'While the plugin is running', data.hours ? data.hours + ' h' : 'Off'),
+      if (!/^\d+$/.test(v) || +v > 10080 || (+v > 0 && +v < 5)) throw Error()
+      save({ ...data, hours: 0, minutes: +v })
+      nextScan = 0
+      runSchedule()
+    }, 'While the plugin runs · 20 minutes recommended', interval() ? interval() + ' min' : 'Off'),
+    button('Connect fastest', () => check(all(), 'best'), 'Test the saved list and connect all accounts to the fastest reachable proxy'),
+    ui.check({
+      id: 'automatic-proxy',
+      text: 'Auto-select fastest proxy',
+      subtitle: 'Checks all saved entries at the refresh interval (20 min if off). Stop suspends automation for this session.',
+      checked: !!data.automatic,
+      onChange: enabled => {
+        save({ ...data, automatic: enabled })
+        if (enabled) {
+          suspended = false
+          nextScan = 0
+          runSchedule()
+        }
+      },
+    }),
+    ui.check({
+      id: 'login-proxy',
+      text: 'Connect on login screen',
+      subtitle: 'Use saved entries when LoginActivity resumes. Requires the plugin to be running. Affects all accounts.',
+      checked: !!data.login && loginReady,
+      onChange: enabled => {
+        if (enabled) installLoginHooks()
+        if (enabled && !loginReady) { ui.toast('Login hooks unavailable'); return }
+        save({ ...data, login: enabled })
+        if (enabled) suspended = false
+      },
+    }),
     ...data.feeds.map((f, i) => ui.button({
       text: 'Refresh ' + (i + 1) + ' · ' + new URL(f.url).hostname,
       subtitle: 'Hold to remove · ' + (f.updated ? new Date(f.updated).toLocaleString() : 'Never updated'),
@@ -246,12 +353,14 @@ const page = ui.settingsPage({
 })
 
 inu.registerSettings(page)
-const clock = setInterval(schedule, 60000)
+const clock = setInterval(runSchedule, 60000)
 const watch = setInterval(update, 2000)
 inu.onUnload(() => {
   closed = true
+  for (const dispose of loginHooks.splice(0)) { try { dispose() } catch {} }
   clearInterval(clock)
   clearInterval(watch)
   try { shortcuts.close() } finally { manager?.call('close') }
 })
-schedule()
+if (data.login) installLoginHooks()
+runSchedule()

@@ -32,7 +32,7 @@ every plugin is a standalone `.inu.js` bundle with its own settings page under `
 | [colored online dots](plugins/features/presence-dots/) | `entinygram.presence-dots` | `1.0.0` | active | customizable colors for online and exact last-seen statuses |
 | [blocked avatars](plugins/features/blocked-avatars/) | `entinygram.blocked-avatars` | `1.1.0` | active | marks blocked users’ avatars with a chosen emoji or a black dot |
 | [voice changer](plugins/features/voice-changer/) | `entinygram.voice-changer` | `1.2.0` | active | changes your voice in voice and video messages and calls |
-| [proxy tools](plugins/features/proxy-tools/) | `entinygram.proxy-tools` | `1.1.0` | experimental | proxy sheet and message actions, subscriptions, HTTP(S) CONNECT, VPN pause and Telegram proxy checks (Android 8+) |
+| [proxy tools](plugins/features/proxy-tools/) | `entinygram.proxy-tools` | `1.2.0` | experimental | proxy shortcuts, subscriptions, fastest route selection, login controls, HTTP(S) CONNECT and VPN pause (Android 8+) |
 
 ## install
 

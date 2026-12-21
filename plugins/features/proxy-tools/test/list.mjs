@@ -26,3 +26,13 @@ assert.equal(extract(share(format(parse(inputs[3])))), format(parse(inputs[3])))
 assert.equal(extract('https://bad.example/t.me/socks?server=a&port=80'), undefined)
 assert.equal(extract('https://t.me/socks?server=a&port=0'), undefined)
 assert.equal(extract('tg://proxy?server=a&port=443 ' + share(socks)), socks)
+
+import { fastest } from '../src/selection.ts'
+const times = new Map([['current', 400], ['other', 330]])
+assert.equal(fastest(times, 'current', 600000), 'current')
+times.set('other', 320)
+assert.equal(fastest(times, 'current', 599999), 'current')
+assert.equal(fastest(times, 'current', 600000), 'other')
+assert.equal(fastest(new Map(), 'current', 0), '')
+assert.equal(fastest(new Map([['new', 0]]), 'current', 0), 'new')
+assert.equal(fastest(new Map([['current', 51], ['new', 2]]), 'current', 600000), 'current')

@@ -73,6 +73,7 @@ public final class Manager {
     public synchronized String state() {
         return error ? "Routing error" : active == null ? "Off" : paused ? "Paused for VPN" : "Active";
     }
+    public boolean vpnActive() { return vpn(); }
     public synchronized void pause(boolean enabled) { pause = enabled; tick(); }
 
     public synchronized void select(String type, String host, int port, String user, String pass, String secret) throws Exception {

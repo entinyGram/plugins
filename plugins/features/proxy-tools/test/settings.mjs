@@ -2,12 +2,14 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 
+let vpn = false
 let page, unload, config, answer, response, tick
 const calls = []
 class Manager {
   call(name, ...args) {
     calls.push([name, ...args])
-    if (name === 'poll') return response
+    if (name === 'poll') return typeof response === 'function' ? response(args[0]) : response
+    if (name === 'vpnActive') return vpn
     if (name === 'state') return 'Active'
   }
 }
@@ -77,8 +79,9 @@ find('Refresh').onClick()
 await new Promise(resolve => setImmediate(resolve))
 assert.equal(config.feeds[0].updated, before)
 assert.equal(config.feeds[0].entries.length, 1)
-answer = '1'
+answer = '20'
 await find('Automatic').onClick()
+assert.equal(config.minutes, 20)
 tick()
 assert.equal(calls.filter(([op]) => op === 'download').length, 2)
 find('1. HTTPS').onClick()
@@ -142,7 +145,66 @@ assert.equal(calls.length, count)
 panelArgs = undefined
 sheet()
 assert.equal(panelArgs, undefined)
+answer = 'https://mirror.example/source'
+response = 'https://PROXY.example:8443'
+await find('Add HTTPS').onClick()
+assert.equal(config.feeds.length, 2)
+assert.equal(find('Check all').text, 'Check all (1)')
+assert(config.feeds.every(f => f.updated > 0))
+const timestamps = config.feeds.map(f => f.updated)
+response = ''
+await find('Update all').onClick()
+assert.deepEqual(config.feeds.map(f => f.updated), timestamps)
+answer = 'socks5://other.test:1080'
+await find('Add proxy').onClick()
+const selected = () => calls.filter(c => c[0] === 'select')
+const byHost = (first, second) => id => {
+  const request = calls.find(c => c[0] === 'check' && c[1] === id)
+  return request[3] === 'proxy.example' ? first : second
+}
+response = byHost('105 ms', '20 ms')
+await find('Connect fastest').onClick()
+assert.equal(selected().at(-1)[2], 'other.test')
+const selections = selected().length
+response = byHost('5 ms', '250 ms')
+find('Auto-select').onChange(true)
+await flush()
+assert.equal(selected().length, selections, 'cooldown protects a healthy route')
+response = byHost('Timeout', 'Failed')
+await find('Connect fastest').onClick()
+assert.equal(selected().length, selections)
+find('Auto-select').onChange(false)
+response = byHost('70 ms', 'Failed')
+find('Auto-select').onChange(true)
+await flush()
+assert.equal(selected().at(-1)[2], 'proxy.example', 'replace an unreachable route')
+find('Auto-select').onChange(false)
+await find('Stop').onClick()
+find('Connect on login').onChange(true)
+const beforeLogin = selected().length
+hooks.onResume.after()
+await Promise.resolve()
+hooks.onPause.before()
+await flush()
+assert.equal(selected().length, beforeLogin, 'leaving login cancels stale scans')
+vpn = true
+hooks.onResume.after()
+await flush()
+assert.equal(selected().length, beforeLogin)
+vpn = false
+hooks.onResume.after()
+await flush()
+assert.equal(selected().length, beforeLogin + 1)
+await find('Stop').onClick()
+hooks.onResume.after()
+await flush()
+assert.equal(selected().length, beforeLogin + 1, 'stop suspends automation')
+const scan = find('Connect fastest').onClick()
+find('2. HTTPS').onClick()
+await scan
+assert.equal(selected().length, beforeLogin + 2, 'manual selection wins')
+await find('Stop').onClick()
 unload()
-assert.equal(disposed, 4)
+assert.equal(disposed, 6)
 assert.deepEqual(calls.slice(-3).map(c => c[0]), ['stop', 'state', 'close'])
 console.log('Bundle settings and mock engine lifecycle passed')

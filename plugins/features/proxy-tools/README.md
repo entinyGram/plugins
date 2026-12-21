@@ -2,10 +2,18 @@
 
 Optional proxy controls for entinyGram on Android 8 or later. This plugin leaves the built-in proxy list menu alone. Open Settings → Plugins → Proxy Tools.
 
-- Add a URL, import lines from the clipboard or a TXT file, or add a trusted HTTPS feed. Tap a feed to refresh. Hold it to remove it. Set an interval of 1–168 hours to refresh while the plugin runs. Zero disables scheduling. An overdue feed is checked on plugin startup.
+- Add a URL, import lines from the clipboard or a TXT file, or add a trusted HTTPS feed. Tap a feed to refresh. Hold it to remove it. Set an interval of 5–10,080 minutes to refresh while the plugin runs. Zero disables scheduling. An overdue feed is checked on plugin startup.
 - Tap an entry to route Telegram accounts through it. Hold for a single check or to remove a manual entry. Check all runs two Telegram handshake checks at a time with a 15-second deadline per check. Failures never prune entries.
-- Stop restores the proxy currently saved by entinyGram. Plugin selection is session-only. Refresh never silently switches a live connection, even if the feed drops or rotates its credentials. Stop or select a new entry to change routes. Avoid simultaneous changes in the app's own proxy settings.
+- Stop restores the proxy currently saved by entinyGram. Plugin selection is session-only. By default refresh does not switch a live connection, even when a feed drops an entry. Avoid simultaneous changes in the app's own proxy settings.
 - VPN pause is optional. It disables the Telegram proxy while Android reports a VPN on the default network, then reapplies the selected route. Detection polls every second and may miss split tunnels. This can expose direct traffic during transitions. It is not a kill switch. Explicit checks and feed updates still contact their destinations.
+
+## Fresh proxies and route selection in 1.2
+
+- Choose your own trusted HTTPS sources. No public list is enabled by default. Update all sources checks each feed, retaining the last successful entries and timestamp on failure. The list combines equivalent supported URLs across sources and manual imports. Different credentials remain separate. Existing hourly schedules are read in minutes.
+- **Connect fastest** runs a new Telegram handshake scan and selects the lowest successful latency. Failed checks and stale badge values cannot win. If every check fails the current route is retained.
+- **Auto-select fastest proxy** is off by default. Enabling it allows recurring checks and automatic routing for all accounts, including proxies added by future feed updates. Checks use the refresh interval, or 20 minutes if scheduled downloads are disabled. Keep a working route for at least 10 minutes and switch only for a gain of at least 50 ms and 20%. A failed route may be replaced immediately. Long scans can take several minutes.
+- **Connect on login screen** is a separate opt-in trigger. It checks the local list on LoginActivity resume if no plugin route is selected. Leaving the screen cancels pending selection. A route already applied remains active until stopped or replaced. This requires the host to load the plugin before login and expose both lifecycle hooks. It cannot bootstrap a fresh installation without the plugin running.
+- Stop suspends both automatic triggers for this session. Manually connecting or enabling a trigger resumes automation. Explicit selection takes precedence over an in-flight scan. When VPN pause is enabled the automatic triggers check VPN state before scanning and again before switching.
 
 ## Quick actions in 1.1
 
