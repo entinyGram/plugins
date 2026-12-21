@@ -1,3 +1,4 @@
+import { copyMarker, stagingName } from './recovery.js'
 import { composite, sizes } from './composite.js'
 const cls = inu.jvm.cls
 function attempt(fn: () => void) {
@@ -32,8 +33,8 @@ function source(owner: JavaObject, stream: boolean, local: boolean) {
 function persist(file: JavaObject, path: string) {
   const size = Number(file.call('length'))
   if (!size || size > inu.fs.quota() - inu.fs.usage()) throw Error('Video too large')
+  const tmp = stagingName(path, size)
   const input = new (cls('java.io.FileInputStream'))(file)
-  const tmp = path + '.part'
   try {
     const channel = input.call('getChannel')
     const buf = cls('java.nio.ByteBuffer').callStatic('allocate', 262144)
@@ -50,8 +51,21 @@ function persist(file: JavaObject, path: string) {
     inu.fs.move(tmp, path)
   } finally {
     input.call('close')
-    if (inu.fs.exists(tmp)) inu.fs.rm(tmp)
+    if (inu.fs.exists(tmp) && Number(inu.fs.stat(tmp).size) !== size) inu.fs.rm(tmp)
   }
+}
+
+export function resumeVideo(path: string, basename: string, size: number) {
+  if (!copyMarker(path, basename, size)) return false
+  const ctx = cls('org.telegram.messenger.ApplicationLoader').getStaticField('applicationContext')
+  const dir = ctx.call('getCacheDir')
+  const file = new (cls('java.io.File'))(dir, basename)
+  if (!file.call('exists')) return true
+  if (file.call('getCanonicalPath') !== file.call('getAbsolutePath') || Number(file.call('length')) !== size)
+    return false
+  if (!inu.fs.exists(path)) persist(file, path)
+  if (Number(inu.fs.stat(path).size) !== size) return false
+  return !!file.call('delete')
 }
 
 // Try the platform default first. Some devices expose another usable
@@ -95,6 +109,11 @@ export function video(owner: JavaObject, stream: boolean, path: string, mode = 0
     picture = false,
     syncAt = 1000
 
+  // Android 11's C2 AAC-LC encoder emits two priming frames at 16 kHz.
+  // Keep the fix local to that encoder and don't drop speech from other codecs.
+  let priming = 0
+  let audioPackets = 0
+
   function drain(i: number, final = false) {
     // Keep the first keyframe in the codec until the muxer has both formats.
     if (!started && tracks[i] >= 0) return
@@ -126,7 +145,16 @@ export function video(owner: JavaObject, stream: boolean, path: string, mode = 0
             if (!(flags & 1)) continue
             firstVideo = raw
           }
-          const pts = Math.max(last[i] + 1, i === 0 ? raw - firstVideo : raw)
+          let time = i === 0 ? raw - firstVideo : raw
+          if (i === 1 && priming) {
+            const sample = audioPackets++ * 1024 - priming
+            if (sample < 0 || sample >= samples) {
+              if (flags & 4) return
+              continue
+            }
+            time = Math.floor(sample * 1000000 / 16000)
+          }
+          const pts = Math.max(last[i] + 1, time)
           last[i] = pts
           info.setField('presentationTimeUs', pts)
           mux!.call('writeSampleData', tracks[i], encoder.call('getOutputBuffer', index), info)
@@ -139,6 +167,30 @@ export function video(owner: JavaObject, stream: boolean, path: string, mode = 0
     }
   }
 
+  function queuePcm(bytes: Uint8Array, padding = false) {
+    let position = samples
+    const audio = encoders[1]
+    for (let pos = 0; pos < bytes.length;) {
+      let id = audio.call('dequeueInputBuffer', 2000)
+      for (let retry = 0; id < 0 && retry < 4; retry++) {
+        drain(0)
+        drain(1)
+        id = audio.call('dequeueInputBuffer', 2000)
+      }
+      if (id < 0) throw Error('AAC stalled')
+      const input = audio.call('getInputBuffer', id)
+      input.call('clear')
+      const count = Math.min(input.call('remaining') & ~1, bytes.length - pos)
+      if (!count) throw Error('Invalid AAC buffer')
+      input.call('put([B)Ljava/nio/ByteBuffer;', bytes.slice(pos, pos + count))
+      audio.call('queueInputBuffer', id, 0, count, Math.floor((position * 1000000) / 16000), 0)
+      pos += count
+      position += count / 2
+      if (!padding) samples = position
+      drain(1)
+    }
+  }
+
   function close(save = true) {
     if (disposed) return false
     disposed = true
@@ -146,8 +198,16 @@ export function video(owner: JavaObject, stream: boolean, path: string, mode = 0
     if (save && encoders.length === 2) {
       attempt(() => encoders[0].call('signalEndOfInputStream'))
       attempt(() => {
-        const input = encoders[1].call('dequeueInputBuffer', 5000)
-        if (input >= 0) encoders[1].call('queueInputBuffer', input, 0, 0, Math.floor((samples * 1000000) / 16000), 4)
+        const padding = priming ? priming + ((1024 - samples % 1024) % 1024) : 0
+        if (padding) queuePcm(new Uint8Array(padding * 2), true)
+        for (let retry = 0; retry < 5; retry++) {
+          const input = encoders[1].call('dequeueInputBuffer', 5000)
+          if (input >= 0) {
+            encoders[1].call('queueInputBuffer', input, 0, 0, Math.floor((samples + padding) * 1000000 / 16000), 4)
+            break
+          }
+          drain(1)
+        }
       })
       for (let i = 0; i < 2; i++) attempt(() => drain(i, true))
     }
@@ -161,8 +221,17 @@ export function video(owner: JavaObject, stream: boolean, path: string, mode = 0
       if (!save || !picture || !written || last[1] < 0) return false
       const duration = (samples * 1000000) / 16000
       if (last.some((pts) => Math.abs(pts - duration) > 500000)) return false
-      persist(file, path)
-      return true
+      let marker: string | undefined
+      attempt(() => {
+        marker = copyMarker(path, String(file.call('getName')), Number(file.call('length')))
+        if (marker) inu.fs.write(marker, new Uint8Array(0))
+      })
+      try {
+        persist(file, path)
+        return true
+      } finally {
+        if (marker) attempt(() => inu.fs.rm(marker!))
+      }
     } finally {
       if (mux) attempt(() => mux!.call('release'))
       attempt(() => file.call('delete'))
@@ -193,11 +262,20 @@ export function video(owner: JavaObject, stream: boolean, path: string, mode = 0
           const next: JavaObject = name ? codec.callStatic('createByCodecName', name)
             : codec.callStatic('createEncoderByType', mime)
           enc = next
-          attempt(() => tried.add(String(next.call('getName'))))
+          let codecName = ''
+          attempt(() => {
+            codecName = String(next.call('getName'))
+            tried.add(codecName)
+          })
           next.call('configure(Landroid/media/MediaFormat;Landroid/view/Surface;Landroid/media/MediaCrypto;I)V',
             f, null, null, 1)
           if (f === v) surface = next.call('createInputSurface')
           next.call('start')
+          if (f === a && codecName === 'c2.android.aac.encoder') {
+            attempt(() => {
+              if (Number(cls('android.os.Build$VERSION').getStaticField('SDK_INT')) === 30) priming = 2048
+            })
+          }
           encoders.push(next)
           ready = true
           break
@@ -241,25 +319,7 @@ export function video(owner: JavaObject, stream: boolean, path: string, mode = 0
         picture ||= visible
         drain(0)
 
-        const audio = encoders[1]
-        for (let pos = 0; pos < bytes.length;) {
-          let id = audio.call('dequeueInputBuffer', 2000)
-          for (let retry = 0; id < 0 && retry < 4; retry++) {
-            drain(0)
-            drain(1)
-            id = audio.call('dequeueInputBuffer', 2000)
-          }
-          if (id < 0) throw Error('AAC stalled')
-          const input = audio.call('getInputBuffer', id)
-          input.call('clear')
-          const count = Math.min(input.call('remaining') & ~1, bytes.length - pos)
-          if (!count) throw Error('Invalid AAC buffer')
-          input.call('put([B)Ljava/nio/ByteBuffer;', bytes.slice(pos, pos + count))
-          audio.call('queueInputBuffer', id, 0, count, Math.floor((samples * 1000000) / 16000), 0)
-          pos += count
-          samples += count / 2
-          drain(1)
-        }
+        queuePcm(bytes)
       },
     }
   } catch (e) {

@@ -290,3 +290,63 @@ assert.equal(fallback.lowSpace(), false)
 assert.equal(fallback.lowSpace(), true)
 fallback.close(false)
 console.log('PASS alternate encoder and storage reserve')
+
+// Simulate the Android 11 software encoder's two AAC-LC priming packets.
+// A 100 ms input needs two playable packets, with zero padding only at EOF.
+const samplesWritten: number[] = []
+let eos = -1
+class SoftwareAudio extends Encoder {
+  bytes = 0
+  output = 0
+  getName() { return 'c2.android.aac.encoder' }
+  queueInputBuffer(_id: number, _offset: number, size: number, pts: number, flags: number) {
+    if (flags === 4) eos = pts
+    this.bytes += size
+  }
+  dequeueOutputBuffer(info: J) {
+    if (!this.seq++) return -2
+    if (this.bytes < (this.output + 1) * 2048) return -1
+    info.fields = { flags: 0, size: 384, presentationTimeUs: this.output++ * 64000 }
+    return 0
+  }
+}
+classes.MediaCodec = { callStatic: (_: string, mime: string) =>
+  mime.startsWith('audio/') ? new SoftwareAudio() : new Encoder() }
+classes.Build$VERSION = { getStaticField: () => 30 }
+classes.MediaMuxer = class extends Mux {
+  writeSampleData(i: number, _: unknown, info: J) {
+    if (info.getField('size') === 384) samplesWritten.push(info.getField('presentationTimeUs'))
+    super.writeSampleData(i)
+  }
+}
+;(globalThis as any).inu.fs.quota = () => 1000000000
+const aligned = video(owner as any, true, 'aligned.mp4')
+aligned.push(new Uint8Array(3200))
+assert.ok(aligned.close())
+assert.equal(eos, 256000)
+assert.deepEqual(samplesWritten, [0, 64000])
+console.log('PASS Android 11 C2 AAC priming removal and tail padding')
+
+const { resumeVideo } = await import('../src/video')
+const cache = new J()
+classes.ApplicationLoader = { getStaticField: () => ({ call: () => cache }) }
+let cacheDeleted = false
+classes.File = class extends J {
+  constructor(dir: J, public name: string) {
+    super()
+    assert.equal(dir, cache)
+  }
+  exists() { return true }
+  getCanonicalPath() { return '/cache/' + this.name }
+  getAbsolutePath() { return this.getCanonicalPath() }
+  length() { return 128 }
+  delete() { cacheDeleted = true; return true }
+}
+const beforeRetry = saved
+assert.equal(resumeVideo('1-99.mp4', '../inu-rec-12.mp4', 128), false)
+assert.equal(resumeVideo('1-99.mp4', 'inu-rec-12.mp4', 200), false)
+assert.equal(cacheDeleted, false)
+assert.equal(resumeVideo('1-99.mp4', 'inu-rec-12.mp4', 128), true)
+assert.equal(saved, beforeRetry + 1)
+assert.equal(cacheDeleted, true)
+console.log('PASS finalized cache retry, path and size checks')

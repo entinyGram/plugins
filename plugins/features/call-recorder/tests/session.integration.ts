@@ -38,6 +38,7 @@ const prefs = new Map<string, string>()
 const clips: { name: string, mode: number, quality: number }[] = []
 let low = false, picture = true
 mock.module('../src/video.js', () => ({
+  resumeVideo: () => false,
   video(_: unknown, stream: boolean, name: string, mode: number, quality: number) {
     clips.push({ name, mode, quality })
     return {

@@ -1,8 +1,9 @@
+import { recoverCopies, resumeCopies } from './recovery.js'
 import { modes, sizes } from './composite.js'
-import { video } from './video.js'
+import { resumeVideo, video } from './video.js'
 import { isStream, streamSession } from './stream.js'
 import { match, type Arm } from './arm.js'
-import { louderWav, block, header, partBlocks, supported } from './audio.js'
+import { louderWav, block, header, recoverPcm, partBlocks, supported } from './audio.js'
 import { setupFailed as captureFailed, attach, current, same } from './capture.js'
 
 const cls = inu.jvm.cls
@@ -148,7 +149,7 @@ function play(path: string) {
   stopPlayer()
   if (live || current()) return toast('End the call before playback.')
   try {
-    const pcm = inu.fs.read(path)
+    const pcm = recoverPcm(inu.fs.read(path))
     header(pcm.length)
     const track = new (inu.jvm.cls('android.media.AudioTrack'))(3, 16000, 4, 2, 16000, 1)
     player = track
@@ -604,9 +605,10 @@ async function manage(path: string) {
       const data = inu.fs.read(path)
       if (data.length !== size) throw Error('Incomplete read')
       stage = 'creating WAV'
-      const wav = new Uint8Array(size + 44)
-      wav.set(header(size))
-      wav.set(data, 44)
+      const pcm = recoverPcm(data)
+      const wav = new Uint8Array(pcm.length + 44)
+      wav.set(header(pcm.length))
+      wav.set(pcm, 44)
       if (louder) {
         stage = 'balancing voice volume'
         attempt(() => toast('Adjusting volume…'))
@@ -855,7 +857,11 @@ const page = inu.ui.settingsPage({
     try {
       items.push(inu.ui.separator('Plugin space left · ' +
         Math.floor((inu.fs.quota() - inu.fs.usage()) / 1048576) + ' MiB'))
-      const prefix = inu.account().userId + '-'
+      const user = inu.account().userId
+      const prefix = user + '-'
+      const entries = inu.fs.readdir('.')
+      recoverCopies(user, entries)
+      resumeCopies(user, entries, resumeVideo)
       const files = inu.fs
         .readdir('.')
         .filter((p) => p.startsWith(prefix) && /^\d+-\d+\.(pcm|mp4)$/.test(p))

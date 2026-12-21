@@ -5,7 +5,9 @@
 - Retry alternate platform encoders and reduce quality under storage pressure.
 - Commit independent MP4 clips every minute by default. Single-file mode remains selectable.
 - Show remaining quota, warn about low storage and try to finalize video before switching to audio.
-- Simulated tests only. Physical codec, EGL, storage and call routing validation remains pending.
+- Compensate Android 11 C2 AAC priming and flush remaining audio before closing a clip.
+- Recover interrupted finalized copies on the recording account and tolerate partial PCM writes during playback and export.
+- Android 11 emulator media fixtures passed. Live calls and physical device validation remain pending.
 
 # 0.3.0 (experimental)
 

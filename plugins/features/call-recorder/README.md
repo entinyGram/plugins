@@ -23,6 +23,14 @@ Choose Auto-record next private call for audio only or Auto-record with video on
 - PCM parts remain available after interruption. A successful normal MP4 save replaces the temporary audio parts. No picture or an encoder failure leaves audio parts. By default each minute of recorded audio triggers an independent MP4 save. Completed clips survive a process crash. The open clip can still be lost. Disable the separate clips option for a single MP4 with no intermediate saves. Paused time does not count toward rollover. Reopening encoders can cause gaps between clips.
 - Files use account-prefixed names in plugin storage. The UI filters by account. They are not separately encrypted. Export before uninstalling. A temporary MP4 in the app cache is copied in 256 KiB chunks at each save and then deleted. Allow room for both copies. Forced termination or the plugin unload deadline can interrupt finalization. Stop before unloading.
 
+## Recovery and audio timing
+
+Open Call recorder on the recording account after an interruption. Completed clips remain in the list. If the process died during the final copy, the recorder checks the expected byte count and completes the rename or retries from a finalized cache file when available. A clip interrupted before the muxer writes its MP4 index cannot be recovered by this procedure. Keep the PCM files until you have checked playback.
+
+A torn PCM write no longer prevents playback or WAV export. The recorder keeps complete 16-bit samples, ignores an incomplete byte and adds silence to finish the last 10 ms block in memory. It leaves the original file unchanged.
+
+On Android 11 with the platform `c2.android.aac.encoder`, the 16 kHz mono AAC path compensates for two priming packets and pads the end before signaling EOS. Other encoder and API combinations retain their own timestamps.
+
 ## Compatibility and grants
 
 Requires plugin-enabled entinyGram with plugin API 1 and an enabled plugin engine. The recorder checks for API 23, but the current entinyGram plugin manager requires Android 8 (API 26) or newer. There is no declared maximum Android version. The compile SDK is not a runtime limit. JVM hook availability, WebRTC classes, audio session routing, codecs and EGL support vary by build and device. If the default encoder fails setup, the plugin tries other advertised encoders for the same format, including software codecs when compatible. Encoding still requires a working AVC input surface and AAC encoder.
@@ -33,6 +41,12 @@ Requires plugin-enabled entinyGram with plugin API 1 and an enabled plugin engin
 
 ## Validation
 
-From the plugin folder run bun test tests, bun tests/session.integration.ts, bun tests/video.integration.ts, bun ../../../sdk/cli/src/cli.ts check and bun ../../../sdk/cli/src/cli.ts build. Tests use synthetic audio, time and simulated Android APIs. They do not prove device compatibility.
+From the plugin folder run bun test tests, bun tests/session.integration.ts, bun tests/video.integration.ts, bun ../../../sdk/cli/src/cli.ts check and bun ../../../sdk/cli/src/cli.ts build. The automated suites use synthetic audio, time and simulated Android APIs. They do not prove device compatibility.
+
+A separate Android 11 x86_64 emulator check used the plugin video module on the host through a test bridge, Android MediaCodec and MediaMuxer on the guest, and synthetic input. The official entinyGram 13.4.6 ARM64 APK supplied WebRTC EglBase for the follow-up run. This exercised the graphics and muxing path independently of a signed-in call.
+
+- With a flash and tone at 1 s, the initial 1.5 s clip had a 128 ms AAC delay. After compensation the marker differed by one 16 kHz sample. A second 1.8 s clip using the APK's EGL class retained its last tone through 1.79994 s. AAC frame padding extended the audio track to 1.856 s.
+- Killing the test encoder process left the active MP4 without a moov atom. The preceding finalized clip remained readable. A separate interrupted-copy fixture recovered a byte-identical 24,870-byte MP4. A 48,091-byte interrupted PCM fixture preserved all 48,090 bytes of complete samples in the WAV export.
+- These are short test fixtures. They do not measure call latency, real camera timing, live hook behavior or long-call drift.
 
 Before release, verify private calls, voice chats, RTMP, audio focus, Bluetooth, muted intervals, pause, quota exhaustion, codec fallback, orientation, synchronization, playback, uploads and unload on API 26 and newer physical devices.

@@ -116,3 +116,13 @@ export function header(size: number) {
     v.setUint16(pos, value, true)
   return data
 }
+
+// A process kill can interrupt append in the middle of a 10 ms block.
+// Keep every whole PCM16 sample and pad only the in-memory playback/export copy.
+export function recoverPcm(raw: Uint8Array) {
+  if (raw.length < 2 || raw.length > block * 60000) throw Error('Invalid recording length')
+  if (raw.length % block === 0) return raw
+  const aligned = new Uint8Array(Math.ceil(raw.length / block) * block)
+  aligned.set(raw.subarray(0, raw.length - raw.length % 2))
+  return aligned
+}
