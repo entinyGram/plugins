@@ -327,6 +327,35 @@ assert.equal(eos, 256000)
 assert.deepEqual(samplesWritten, [0, 64000])
 console.log('PASS Android 11 C2 AAC priming removal and tail padding')
 
+// An AAC encoder can wait for EOS before publishing the format for a short clip.
+class LateFormat extends Encoder {
+  done = false
+  queueInputBuffer(_id: number, _offset: number, _size: number, _pts: number, flags: number) {
+    if (flags & 4) this.done = true
+  }
+  dequeueOutputBuffer(info: J) {
+    if (!this.done) return -1
+    if (!this.seq++) return -2
+    info.fields = { flags: 4, size: 64, presentationTimeUs: 0 }
+    return 0
+  }
+}
+class BufferedVideo extends Encoder {
+  dequeueOutputBuffer(info: J) {
+    if (!this.seq++) return -2
+    info.fields = { flags: 5, size: 100, presentationTimeUs: 0 }
+    return 0
+  }
+}
+classes.MediaCodec = { callStatic: (_: string, mime: string) =>
+  mime.startsWith('audio/') ? new LateFormat() : new BufferedVideo() }
+classes.MediaMuxer = Mux
+timestamp++
+const short = video(owner as any, true, 'short.mp4')
+short.push(new Uint8Array(3200))
+assert.ok(short.close())
+console.log('PASS buffered video survives a late AAC format at EOS')
+
 const { resumeVideo } = await import('../src/video')
 const cache = new J()
 classes.ApplicationLoader = { getStaticField: () => ({ call: () => cache }) }

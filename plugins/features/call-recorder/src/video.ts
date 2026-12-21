@@ -209,7 +209,11 @@ export function video(owner: JavaObject, stream: boolean, path: string, mode = 0
           drain(1)
         }
       })
+      // A track with a known format holds its first packet until both tracks
+      // are ready. If the second format arrives at EOS, revisit that packet.
+      const videoPending = !started
       for (let i = 0; i < 2; i++) attempt(() => drain(i, true))
+      if (videoPending && started && !written) attempt(() => drain(0, true))
     }
     for (const encoder of encoders) {
       attempt(() => encoder.call('stop'))
