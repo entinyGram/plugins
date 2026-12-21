@@ -12,9 +12,11 @@ export function address(input: string, base?: string) {
 export function playlist(input: string, base?: string): Channel[] {
   if (input.length > 262144) throw Error()
   const text = input.trim()
+  const extended = /^#EXTM3U(?:\s|$)/i.test(text)
+  if (!extended && !/^https:\/\//im.test(text)) throw Error()
   // A media/master playlist is one playable channel, not a catalog of segments.
   if (/^#EXT-X-/im.test(text)) {
-    if (!base) throw Error()
+    if (!base || !extended) throw Error()
     return [{ name: new URL(base).hostname, url: address(base), favorite: false }]
   }
   const channels = new Map<string, Channel>()
@@ -26,7 +28,7 @@ export function playlist(input: string, base?: string): Channel[] {
         ? line.replace(/^#EXTINF:(?:"[^"]*"|[^",])*,/i, '').trim().slice(0, 100) : ''
     } else if (line && !line.startsWith('#')) {
       try {
-        const url = address(line, base)
+        const url = address(line, extended ? base : undefined)
         if (!channels.has(url)) channels.set(url, { name: title || new URL(url).hostname, url, favorite: false })
       } catch { /* Ignore unsupported entries without discarding valid neighbors. */ }
       title = ''

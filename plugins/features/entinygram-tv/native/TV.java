@@ -19,7 +19,7 @@ public final class TV {
 
     public void request(String id, String address, boolean probe) {
         pool.execute(() -> {
-            String result = probe ? "Unavailable" : "";
+            String result = probe ? "Unknown" : "";
             HttpsURLConnection http = null;
             try {
                 URL url = new URL(address);
@@ -29,7 +29,11 @@ public final class TV {
                 http.setReadTimeout(7000);
                 http.setInstanceFollowRedirects(false);
                 http.setUseCaches(false);
-                if (http.getResponseCode() != 200) return;
+                int code = http.getResponseCode();
+                if (code != 200) {
+                    if (probe && (code == 404 || code == 410)) result = "Unavailable";
+                    return;
+                }
                 try (InputStream input = http.getInputStream()) {
                     ByteArrayOutputStream bytes = new ByteArrayOutputStream();
                     byte[] buf = new byte[4096];

@@ -23,8 +23,8 @@ final class Screen implements Application.ActivityLifecycleCallbacks, Runnable {
     private Class<?> api;
     private Object player;
     private boolean done, paused, pip;
-    private int retries;
-    private long stalled, retryAt, stable;
+    private boolean finished;
+    private final Recovery recovery = new Recovery();
 
     Screen(Activity activity, String url, String title, Runnable detached) {
         this.activity = activity;
@@ -94,12 +94,12 @@ final class Screen implements Application.ActivityLifecycleCallbacks, Runnable {
             root.addView(bar, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
             button("Close", this::close);
             toggle = button("Pause", () -> {
-                if (retries > 3) { retries = 0; restart(); return; }
+                if (finished) { recovery.reset(); restart(); return; }
                 paused = !paused;
                 get(paused ? "pause" : "play");
                 root.setKeepScreenOn(!paused);
                 toggle.setText(paused ? "Play" : "Pause");
-                stalled = 0;
+                recovery.reset();
             });
             button("PiP", () -> {
                 if (!activity.enterPictureInPictureMode(new PictureInPictureParams.Builder()
@@ -139,7 +139,7 @@ final class Screen implements Application.ActivityLifecycleCallbacks, Runnable {
     }
 
     private void restart() throws Exception {
-        retryAt = stalled = stable = 0;
+        finished = false;
         paused = false;
         get("seekToDefaultPosition");
         get("prepare");
@@ -225,31 +225,29 @@ final class Screen implements Application.ActivityLifecycleCallbacks, Runnable {
             }
             long now = SystemClock.elapsedRealtime();
             int state = (int) get("getPlaybackState");
-            if (!paused && retries <= 3) {
-                if (retryAt != 0) {
-                    if (now >= retryAt) restart();
-                } else if (state == 3) {
-                    stalled = 0;
-                    if (stable == 0) stable = now;
-                    if (now - stable > 15000) retries = 0;
-                    status.setText(title);
-                } else {
-                    stable = 0;
-                    if (stalled == 0) stalled = now;
-                    if (state == 1 || state == 4 || now - stalled > 25000) {
-                        if (++retries > 3) {
-                            get("stop");
-                            status.setText("Stream unavailable");
-                            toggle.setText("Retry");
-                            root.setKeepScreenOn(false);
-                        } else {
-                            retryAt = now + (1000L << retries);
-                            status.setText(title + " · Retry " + retries + "/3");
-                        }
-                    }
+            if (!paused && !finished) {
+                boolean live = state == 4 && (boolean) get("isCurrentMediaItemLive");
+                int step = recovery.step(state, live, now);
+                if (step == Recovery.RESTART) {
+                    get("stop");
+                    restart();
+                } else if (step == Recovery.READY) {
+                    if (!title.contentEquals(status.getText())) status.setText(title);
+                } else if (step == Recovery.END || step == Recovery.FAILED) {
+                    finished = true;
+                    if (step == Recovery.FAILED) get("stop");
+                    status.setText(step == Recovery.END ? "Playback ended" : "Stream unavailable");
+                    toggle.setText(step == Recovery.END ? "Replay" : "Retry");
+                    root.setKeepScreenOn(false);
+                } else if (recovery.attempts > 0) {
+                    status.setText(title + " · Retry " + recovery.attempts + "/3");
                 }
             }
-            render();
+            try { render(); }
+            catch (ReflectiveOperationException ignored) {
+                // Optional cue or video-size APIs may be stripped in a host build.
+                captions.setVisibility(View.GONE);
+            }
             handler.postDelayed(this, 350);
         } catch (Exception | LinkageError e) { close(); }
     }
@@ -261,6 +259,9 @@ final class Screen implements Application.ActivityLifecycleCallbacks, Runnable {
         activity.getApplication().unregisterActivityLifecycleCallbacks(this);
         if (player != null) {
             try { get("release"); } catch (Exception ignored) {}
+        }
+        if (activity.isInPictureInPictureMode() && !activity.isFinishing()) {
+            activity.moveTaskToBack(true);
         }
         if (root != null && root.getParent() instanceof ViewGroup) ((ViewGroup)root.getParent()).removeView(root);
         detached.run();

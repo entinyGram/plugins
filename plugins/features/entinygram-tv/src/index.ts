@@ -4,6 +4,7 @@ import { address, merge, playlist, type Channel } from './library.js'
 const ui = inu.ui
 let channels: Channel[] = JSON.parse(localStorage.getItem('tv') || '[]')
 const status = new Map<string, string>()
+let loaded = false
 let bridge: JavaObject | undefined
 let closed = false
 let checking = false
@@ -14,7 +15,10 @@ let serial = 0
 function host() {
   if (!bridge) {
     if (Number(inu.jvm.cls('android.os.Build$VERSION').getStaticField('SDK_INT')) < 26) throw Error()
-    inu.jvm.loadDex(Uint8Array.from(atob(encoded), c => c.charCodeAt(0)))
+    if (!loaded) {
+      inu.jvm.loadDex(Uint8Array.from(atob(encoded), c => c.charCodeAt(0)))
+      loaded = true
+    }
     const TV = inu.jvm.cls('eg.tv.TV')
     bridge = new TV()
   }
@@ -33,7 +37,7 @@ async function request(url: string, probe: boolean) {
   const id = String(++serial)
   const tv = host()
   tv.call('request', id, url, probe)
-  while (!closed) {
+  for (let poll = 0; !closed && poll < 180; poll++) {
     await new Promise<void>(resolve => setTimeout(resolve, 250))
     if (closed) break
     const result = tv.call('poll', id)
@@ -74,7 +78,10 @@ async function scan() {
       }
     }
   }
-  try { await Promise.all([worker(), worker()]) }
+  try {
+    const results = await Promise.all([worker(), worker()].map(task => task.then(() => true, () => false)))
+    if (results.includes(false)) throw Error()
+  }
   finally { checking = false; if (!closed) page.invalidate() }
 }
 
@@ -117,7 +124,7 @@ const page = ui.settingsPage({
       if (!failed.length) return ui.toast('No failed non-favorites')
       if (await ui.prompt({ title: 'Remove ' + failed.length + ' channels?', hint: 'Type YES' }) === 'YES' && !checking)
         save(channels.filter(c => !failed.includes(c) || status.get(c.url) !== 'Unavailable'))
-    }, 'Favorites and unchecked channels are kept.'),
+    }, 'Only HTTP 404 and 410 are eligible. Favorites and temporary failures are kept.'),
     action('Search', async () => {
       const value = await ui.prompt({ title: 'Filter by name · clear to reset', value: filter })
       if (value !== null) { filter = value.trim(); page.invalidate() }
