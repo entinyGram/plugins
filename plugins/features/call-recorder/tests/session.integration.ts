@@ -27,7 +27,7 @@ mock.module('../src/capture.js', () => ({
     id: activeSession = id, waitingForStream: () => false,
     close: () => closed++, heard: () => true, active: () => active,
     read(max: number, final: boolean) {
-      if (final) return new Uint8Array()
+      if (final) return new Uint8Array(finalPacket ? 320 : 0)
       const frames = Math.min(max, 13)
       pending += frames
       return new Uint8Array(frames * 320)
@@ -36,7 +36,7 @@ mock.module('../src/capture.js', () => ({
 }))
 const prefs = new Map<string, string>()
 const clips: { name: string, mode: number, quality: number }[] = []
-let low = false, picture = true, failHevc = false
+let low = false, picture = true, failHevc = false, finalPacket = false
 const selected: string[] = []
 mock.module('../src/video.js', () => ({
   resumeVideo: () => false,
@@ -259,5 +259,33 @@ advance(3)
 assert.deepEqual(selected.slice(-2), ['hevc', 'avc'])
 await click('Stop and save')
 assert.ok([...files.keys()].some(path => path.endsWith('.pcm')))
+assert.ok(files.has(clips.at(-2)!.name), 'preserve HEVC prefix')
+assert.ok(files.has(clips.at(-1)!.name), 'continue in AVC')
+console.log('PASS runtime HEVC failure retains partial MP4, full PCM and new AVC clip')
+
+files.clear()
+picture = false
+now += 5000
+await click('Record current')
+advance(1)
+picture = true
+advance(2)
+await click('Stop and save')
+assert.ok(!files.has(clips.at(-2)!.name))
 assert.ok(files.has(clips.at(-1)!.name))
-console.log('PASS runtime HEVC failure keeps previous audio and switches to a separate AVC clip')
+assert.ok([...files.keys()].some(path => path.endsWith('.pcm')))
+console.log('PASS failed salvage still preserves audio and continues in AVC')
+
+files.clear()
+failHevc = false
+now += 5000
+await click('Record current')
+advance(2)
+const beforeStop = clips.length
+finalPacket = failHevc = true
+await click('Stop and save')
+assert.equal(clips.length, beforeStop)
+assert.ok(files.has(clips.at(-1)!.name))
+assert.ok([...files.keys()].some(path => path.endsWith('.pcm')))
+assert.equal(tick, undefined)
+console.log('PASS HEVC failure during stop salvages both files without reopening video')

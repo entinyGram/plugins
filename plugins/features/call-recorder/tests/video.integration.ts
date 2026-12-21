@@ -424,6 +424,37 @@ for (const fallbackRate of [false, true]) {
 }
 console.log('PASS hardware HEVC, explicit codec, legacy AVC, rate fallback and four PCM-clock frame rates')
 
+// A dead HEVC encoder cannot supply EOS or any more frames. The frames
+// already accepted by the muxer must survive even with a long audio tail.
+let dead = false
+classes.MediaCodec = { callStatic: (_: string, mime: string) =>
+  mime.startsWith('audio/') ? new Encoder() : new (class extends Encoder {
+    dequeueOutputBuffer(info: J) {
+      if (dead) throw Error('encoder died')
+      return super.dequeueOutputBuffer(info)
+    }
+  })() }
+for (const brokenMux of [false, true]) {
+  classes.MediaMuxer = class extends Mux {
+    stop() { if (brokenMux) throw Error('failed to finalize') }
+  }
+  dead = false
+  timestamp++
+  const partial = video(owner as any, true, 'recover.mp4', 0, 0, { ...opts, codec: 'hevc' })
+  assert.ok(partial.hevc)
+  partial.push(new Uint8Array(32000))
+  dead = true
+  assert.throws(() => partial.push(new Uint8Array(3200)))
+  const previous = saved
+  if (brokenMux) assert.throws(() => partial.close(true, true))
+  else assert.ok(partial.close(true, true))
+  assert.equal(saved, previous + (brokenMux ? 0 : 1))
+  assert.equal(partial.close(), false)
+}
+const emptyClip = video(owner as any, true, 'empty.mp4', 0, 0, { ...opts, codec: 'hevc' })
+assert.equal(emptyClip.close(true, true), false)
+console.log('PASS recover HEVC prefix, reject failed mux finalization and empty clips')
+
 const { resumeVideo } = await import('../src/video')
 const cache = new J()
 classes.ApplicationLoader = { getStaticField: () => ({ call: () => cache }) }

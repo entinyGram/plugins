@@ -9,7 +9,7 @@ Choose settings before recording. They apply to private calls, group calls, conf
 - H.264 is the default. Auto tries hardware HEVC encoders reported by Android 10+ and uses H.264 on older devices. Explicit H.265 also permits software HEVC. Setup verifies that the encoder accepts the selected format and input surface.
 - Video targets 10 (default), 15, 24 or 30 fps on the recorded audio clock. Slow devices may skip frames. A higher target cannot add detail to a slow source. Resolution presets target 0.8, 2.4 and 4.5 Mbps respectively. Manual options are 0.5, 1, 2, 4, 6 and 8 Mbps.
 - AAC-LC stays mono at 16 kHz. Choose 24, 32, 48 (default) or 64 kbps. Raising the target cannot restore detail lost at the source.
-- On startup failure the recorder tries AVC with the requested settings, then compatible defaults. If HEVC fails while writing, recording continues in a new AVC clip when possible, even in single-file mode. The interrupted clip can lose video. Its PCM remains available for recovery. If no video encoder works, audio continues. Previously finalized clips are unaffected.
+- On startup failure the recorder tries AVC with the requested settings, then compatible defaults. If HEVC fails while writing, recording continues in a new AVC clip when possible, even in single-file mode. The recorder first tries to finalize the HEVC picture and AAC samples already written to the MP4. It keeps the full PCM even if that partial clip is saved. Frames never emitted by the encoder cannot be recovered. An absent keyframe, missing audio or failed MP4 finalization can still prevent video recovery. If no video encoder works, audio continues. Previously finalized clips are unaffected.
 
 ## Recording
 

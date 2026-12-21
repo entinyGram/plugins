@@ -181,9 +181,9 @@ function createMovie(owner: JavaObject, stream: boolean, path: string, mode: num
             time = Math.floor(sample * 1000000 / 16000)
           }
           const pts = Math.max(last[i] + 1, time)
-          last[i] = pts
           info.setField('presentationTimeUs', pts)
           mux!.call('writeSampleData', tracks[i], encoder.call('getOutputBuffer', index), info)
+          last[i] = pts
           if (i === 0) written = true
         }
         if (flags & 4) return
@@ -217,7 +217,7 @@ function createMovie(owner: JavaObject, stream: boolean, path: string, mode: num
     }
   }
 
-  function close(save = true) {
+  function close(save = true, recoverPrefix = false) {
     if (disposed) return false
     disposed = true
     attempt(() => scene?.close())
@@ -250,7 +250,9 @@ function createMovie(owner: JavaObject, stream: boolean, path: string, mode: num
       const duration = Math.floor(samples * 1000000 / 16000)
       // MP4 otherwise repeats the previous packet duration, even when the
       // final video interval is shorter or AAC has padded its last packet.
-      if (started && save && written && last[1] >= 0) {
+      // A failed encoder may stop producing packets well before the PCM clock.
+      // Let the muxer end each recovered track at its actual last sample.
+      if (!recoverPrefix && started && save && written && last[1] >= 0) {
         const empty = cls('java.nio.ByteBuffer').callStatic('allocateDirect', 1)
         for (let i = 0; i < 2; i++) {
           if (duration <= last[i] || duration - last[i] > 500000) continue
@@ -264,7 +266,7 @@ function createMovie(owner: JavaObject, stream: boolean, path: string, mode: num
       }
       if (started) mux!.call('stop')
       if (!save || !picture || !written || last[1] < 0) return false
-      if (last.some((pts) => Math.abs(pts - duration) > 500000)) return false
+      if (!recoverPrefix && last.some((pts) => Math.abs(pts - duration) > 500000)) return false
       let marker: string | undefined
       attempt(() => {
         marker = copyMarker(path, String(file.call('getName')), Number(file.call('length')))

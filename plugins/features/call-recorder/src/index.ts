@@ -194,13 +194,13 @@ function play(path: string) {
   }
 }
 
-function detachVideo(s: Session, save = true) {
+function detachVideo(s: Session, save = true, recoverPrefix = false) {
   const movie = s.movie
   s.movie = undefined
   if (movie) {
     let ok = false
     try {
-      ok = movie.close(save)
+      ok = movie.close(save, recoverPrefix)
     } catch {}
     if (!ok) s.mp4 = undefined
     if (save && !ok && !unloaded) toast('Could not finish the video. Check the audio files.')
@@ -255,17 +255,21 @@ function openVideo(s: Session) {
 }
 
 function checkpoint(s: Session, failed = false) {
-  detachVideo(s, !failed && s.heard)
-  if (s.mp4 && inu.fs.exists(s.mp4) && inu.fs.stat(s.mp4).size > 0) {
-    s.savedClips++
+  detachVideo(s, s.heard, failed)
+  const saved = !!s.mp4 && inu.fs.exists(s.mp4) && inu.fs.stat(s.mp4).size > 0
+  if (saved) s.savedClips++
+  if (saved && !failed) {
     for (const path of s.paths) attempt(() => inu.fs.rm(path))
   } else {
-    // Keep the PCM if no camera delivered frames or finalization failed.
+    // A recovered MP4 may end early. Keep the entire original PCM as well.
     if (s.heard) s.retainedAudio += s.paths.length
     else for (const path of s.paths) attempt(() => inu.fs.rm(path))
   }
   s.mp4 = undefined
   s.segmentStart = s.total
+  // Stop/unload may encounter the failure while flushing the final audio.
+  // Never start another encoder after the session has ended.
+  if (live !== s) return
   s.paths = []
   s.blocks = 0
   s.path = s.user + '-' + Date.now() + '.pcm'
@@ -300,11 +304,15 @@ function append(s: Session, final = false) {
     try {
       s.movie.push(bytes)
     } catch {
-      if (s.movie.hevc && !final) {
+      if (s.movie.hevc) {
         s.encoding.codec = 'avc'
         // Keep PCM for the interrupted segment, then start a separate AVC clip.
-        toast('HEVC interrupted. Switching to H.264 and keeping recovery audio.')
+        const before = s.savedClips
         checkpoint(s, true)
+        if (live === s) attempt(() => toast(
+          (s.savedClips > before ? 'Partial HEVC clip saved. ' : 'HEVC clip unavailable. ') +
+          (s.movie ? 'Continuing in H.264.' : 'Continuing with audio.')
+        ))
         return
       }
       s.videoEnabled = false

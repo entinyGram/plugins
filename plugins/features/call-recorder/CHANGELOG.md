@@ -1,5 +1,7 @@
 # 0.5.0 (experimental)
 
+- Attempt to save the playable HEVC prefix before switching to AVC. Retain the full recovery audio even when a partial MP4 is saved.
+
 - Add H.265 and hardware-aware Auto modes alongside the default H.264 encoder.
 - Set MP4 video and AAC-LC bitrates and select 10, 15, 24 or 30 fps across all video recording modes.
 - Report selected encoding targets, retry AVC on HEVC setup failure and keep recovery audio when switching clips after a live encoder failure.
