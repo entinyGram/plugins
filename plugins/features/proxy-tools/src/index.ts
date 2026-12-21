@@ -208,7 +208,10 @@ const page = ui.settingsPage({
       subtitle: (line === active ? 'Selected · ' : '') + 'Tap to use · hold for options',
       onClick: () => {
         try {
-          engine().call('select', ...params(line))
+          if (engine().call('select', ...params(line)) === false) {
+            ui.toast('Another plugin controls the proxy. Stop it first.')
+            return
+          }
           active = line
           update()
           page.invalidate()

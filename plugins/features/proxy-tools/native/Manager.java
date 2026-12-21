@@ -11,6 +11,7 @@ import java.util.concurrent.*;
 import javax.net.ssl.HttpsURLConnection;
 
 public final class Manager {
+    private final RouteLease lease = new RouteLease();
     private final Context app;
     private final Class<?> cm = Class.forName("org.telegram.tgnet.ConnectionsManager");
     private final Class<?> settings = Class.forName("org.telegram.utils.proxy.ProxySettings");
@@ -75,17 +76,27 @@ public final class Manager {
     }
     public synchronized void pause(boolean enabled) { pause = enabled; tick(); }
 
-    public synchronized void select(String type, String host, int port, String user, String pass, String secret) throws Exception {
-        Route next = new Route(type, host, port, user, pass, secret);
+    public synchronized boolean select(String type, String host, int port, String user, String pass, String secret) throws Exception {
+        if (closed) throw new IllegalStateException();
+        if (!lease.acquire()) return false;
+        Route next;
+        try { next = new Route(type, host, port, user, pass, secret); }
+        catch (Exception e) {
+            if (active == null) lease.release();
+            throw e;
+        }
         try {
             route(next, pause && vpn());
         } catch (Exception e) {
             next.close();
-            if (active == null) reset(); else route(active, paused);
+            if (active == null) {
+                try { reset(); } finally { lease.release(); }
+            } else route(active, paused);
             throw e;
         }
         if (active != null) active.close();
         active = next;
+        return true;
     }
 
     private void reset() throws Exception {
@@ -99,6 +110,7 @@ public final class Manager {
         active.close();
         active = null;
         error = paused = false;
+        lease.release();
     }
 
     public String poll(String id) { return results.remove(id); }
@@ -162,6 +174,6 @@ public final class Manager {
         closed = true;
         timer.shutdownNow();
         worker.shutdownNow();
-        try { stop(); } finally { if (active != null) active.close(); }
+        try { stop(); } finally { lease.release(); if (active != null) active.close(); }
     }
 }
