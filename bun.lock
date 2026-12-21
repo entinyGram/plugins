@@ -65,6 +65,13 @@
         "@inugram/plugin-types": "workspace:*",
       },
     },
+    "plugins/features/entinygram-tv": {
+      "name": "@entiny-plugins/entinygram-tv",
+      "devDependencies": {
+        "@inugram/cli": "workspace:*",
+        "@inugram/plugin-types": "workspace:*",
+      },
+    },
     "plugins/features/no-vibration": {
       "name": "@entiny-plugins/no-vibration",
       "devDependencies": {
@@ -185,6 +192,8 @@
     "@entiny-plugins/custom-marks": ["@entiny-plugins/custom-marks@workspace:plugins/features/custom-marks"],
 
     "@entiny-plugins/doc-viewer": ["@entiny-plugins/doc-viewer@workspace:plugins/features/doc-viewer"],
+
+    "@entiny-plugins/entinygram-tv": ["@entiny-plugins/entinygram-tv@workspace:plugins/features/entinygram-tv"],
 
     "@entiny-plugins/no-vibration": ["@entiny-plugins/no-vibration@workspace:plugins/features/no-vibration"],
 

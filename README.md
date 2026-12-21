@@ -32,6 +32,7 @@ every plugin is a standalone `.inu.js` bundle with its own settings page under `
 | [colored online dots](plugins/features/presence-dots/) | `entinygram.presence-dots` | `1.0.0` | active | customizable colors for online and exact last-seen statuses |
 | [blocked avatars](plugins/features/blocked-avatars/) | `entinygram.blocked-avatars` | `1.1.0` | active | marks blocked users’ avatars with a chosen emoji or a black dot |
 | [voice changer](plugins/features/voice-changer/) | `entinygram.voice-changer` | `1.2.0` | active | changes your voice in voice and video messages and calls |
+| [entinyGram TV](plugins/features/entinygram-tv/) | `entinygram.tv` | `1.0.0` | experimental | personal HLS playlists, favorites, track controls and PiP (Android 8+) |
 
 ## install
 
