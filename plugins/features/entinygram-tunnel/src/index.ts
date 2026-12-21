@@ -76,7 +76,10 @@ async function connect() {
   if (user.includes(':')) throw Error()
   const pass = user ? await ui.prompt({ title: 'Password (visible during entry)', hint: 'Session only' }) : ''
   if (pass == null || closed) return
-  engine().call('start', config.host, config.port, config.sni, user, pass, config.profile)
+  if (engine().call('start', config.host, config.port, config.sni, user, pass, config.profile) === false) {
+    ui.toast('Another plugin controls the proxy. Stop it first.')
+    return
+  }
   running = true
 }
 

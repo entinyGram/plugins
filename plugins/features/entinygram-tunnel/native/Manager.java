@@ -11,6 +11,7 @@ import java.util.concurrent.*;
 
 
 public final class Manager {
+    private final RouteLease lease = new RouteLease();
     private final Context app;
     private final Class<?> cm = Class.forName("org.telegram.tgnet.ConnectionsManager");
     private final Class<?> settings = Class.forName("org.telegram.utils.proxy.ProxySettings");
@@ -37,13 +38,22 @@ public final class Manager {
     }
     public synchronized String error() { return lastError; }
 
-    public synchronized void start(String host, int port, String name, String user, String password,
+    public synchronized boolean start(String host, int port, String name, String user, String password,
                                    int profile) throws Exception {
         if (closed || current != null) throw new IllegalStateException();
         interval = new int[]{90, 45, 20}[profile];
-        current = new Tunnel(host, port, name, user, password, new int[]{8192,16384,32768}[profile]);
-        lastError = "";
-        reconnect();
+        if (!lease.acquire()) return false;
+        try {
+            current = new Tunnel(host, port, name, user, password, new int[]{8192,16384,32768}[profile]);
+            lastError = "";
+            reconnect();
+            return true;
+        } catch (Exception e) {
+            if (current != null) current.close();
+            current = null;
+            lease.release();
+            throw e;
+        }
     }
 
     public synchronized String share(String ip) throws Exception {
@@ -102,6 +112,7 @@ public final class Manager {
                 if (ms >= 0) {
                     try {
                         if (!applied || failures > 0) {
+                            if (!applied) rememberRoute();
                             applied = true;
                             for (int i = 0; i < accounts; i++)
                                 apply.invoke(null, i, "127.0.0.1", t.port(), "tg", t.token, "");
@@ -112,7 +123,7 @@ public final class Manager {
                         return;
                     } catch (Exception e) {
                         reason = "Route update failed";
-                        try { reset(); applied = false; } catch (Exception ignored) { reason = "Restore failed"; }
+                        try { if (applied) reset(); applied = false; } catch (Exception ignored) { reason = "Restore failed"; }
                     }
                 }
                 lastError = t.error.isEmpty() ? reason : t.error;
@@ -156,9 +167,17 @@ public final class Manager {
         } catch (Exception unavailable) { /* Settings remain available. */ }
     }
 
-    private void reset() throws Exception {
+    private boolean previousEnabled;
+    private Object previousSettings;
+
+    private void rememberRoute() throws Exception {
         SharedPreferences p = app.getSharedPreferences("mainconfig", 0);
-        restore.invoke(null, p.getBoolean("proxy_enabled", false), saved.invoke(null, p));
+        previousEnabled = p.getBoolean("proxy_enabled", false);
+        previousSettings = saved.invoke(null, p);
+    }
+
+    private void reset() throws Exception {
+        restore.invoke(null, previousEnabled, previousSettings);
     }
 
     public synchronized void stop() throws Exception {
@@ -171,10 +190,12 @@ public final class Manager {
             try { reset(); applied = false; }
             catch (Exception e) { state = lastError = "Restore failed"; throw e; }
         }
+        previousSettings = null;
+        lease.release();
     }
 
     public synchronized void close() throws Exception {
         closed = true;
-        try { stop(); } finally { timer.shutdownNow(); }
+        try { stop(); } finally { lease.release(); timer.shutdownNow(); }
     }
 }
