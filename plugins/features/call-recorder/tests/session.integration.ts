@@ -24,7 +24,7 @@ const owner = {
 mock.module('../src/capture.js', () => ({
   setupFailed:false, current: () => active ? owner : null, same: () => active,
   attach: (_: unknown, id: number) => ({
-    id: activeSession = id,
+    id: activeSession = id, waitingForStream: () => false,
     close: () => closed++, heard: () => true, active: () => active,
     read(max: number, final: boolean) {
       if (final) return new Uint8Array()
@@ -145,6 +145,15 @@ session = 27
 now += 5000
 await click('Record current')
 assert.equal(activeSession, 27)
+session = 0
+for (let i = 0; i < 20; i++) {
+  now += 1300
+  tick!()
+  await Promise.resolve()
+  await Promise.resolve()
+  assert.equal(activeSession, 27)
+}
+now += 1300
 session = 41
 tick!()
 await Promise.resolve()

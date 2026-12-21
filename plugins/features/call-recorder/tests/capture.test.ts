@@ -125,6 +125,43 @@ test('RTMP matches the player session only and never hooks the microphone', () =
   sink.close()
   expect(hooks.size).toBe(0)
 })
+test('RTMP survives initial buffering and long gaps without admitting other sessions', () => {
+  const sink = attach(service as any, 123)
+  const write = hooks.get('write')!
+  function packet(id: number, size = 320) {
+    const data = Buffer.alloc(size, 1)
+    write({
+      throwable: null, returnValue: size,
+      args: [{ position: () => size, duplicate: () => ({
+        data, clear() {}, limit(n: number) { this.end = n }, position(n: number) { this.pos = n },
+      }) }],
+      thisObject: { getAudioSessionId: () => id, getChannelCount: () => 1,
+        getSampleRate: () => 16000, getAudioFormat: () => 2 },
+    })
+  }
+  function wait(seconds: number) {
+    for (let i = 0; i < seconds * 10; i++) {
+      now += 100
+      if (i % 10 === 0) packet(456)
+      const pcm = sink.read(300)
+      expect(pcm.every(n => n === 0)).toBe(true)
+      expect(pcm.length).toBe(i === 0 && !sink.heard() ? 0 : 3200)
+    }
+    expect(sink.waitingForStream()).toBe(true)
+  }
+  wait(20)
+  expect(sink.heard()).toBe(false)
+  for (const gap of [65, 20]) {
+    packet(123)
+    now += 100
+    expect(Buffer.from(sink.read(300)).readInt16LE(9 * 320)).toBe(257)
+    expect(sink.waitingForStream()).toBe(false)
+    packet(123, 1)
+    wait(gap)
+  }
+  sink.close()
+  expect(hooks.size).toBe(0)
+})
 test('stopping within a clock tick preserves buffered samples', () => {
   const sink = attach(service as any)
   send(false, 712)

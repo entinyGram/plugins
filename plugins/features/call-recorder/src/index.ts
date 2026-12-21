@@ -96,6 +96,8 @@ function reportStart(message: string) {
 }
 function displayStatus(s: Session) {
   if (!s.capture) return 'Paused'
+  if (s.session > 0 && s.capture.waitingForStream())
+    return 'Waiting for stream audio · ' + Math.floor(s.total / 100) + ' s · silence inserted'
   if (!s.heard || !s.total) return 'Waiting for audio…'
   return (
     (s.movie ? (s.movie.visible() ? '● Audio + video' : '● Audio · waiting for video') : '● Audio') +

@@ -1,5 +1,7 @@
 # 0.4.0 (experimental)
 
+- Keep RTMP recording through audio gaps, show waiting status and resume on matching playback.
+
 - Add separate, one-shot video consent for a selected private caller.
 - Add group and conference layouts and enlarge the surviving feed in dual layouts.
 - Retry alternate platform encoders and reduce quality under storage pressure.

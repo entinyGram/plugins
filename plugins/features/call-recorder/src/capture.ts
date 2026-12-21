@@ -46,7 +46,8 @@ export function attach(call: JavaObject, session = 0, boost = false) {
   function lane(mic: boolean) {
     const thread = mic ? 'AudioRecordJavaThread' : 'AudioTrackJavaThread'
     const capacity = stream ? 32768 : 1920
-    const packets = new Packetizer()
+    let packets = new Packetizer()
+    let lastWrite = 0
     const free: any = new Queue(depth)
     const ready: any = new Queue(depth)
     for (let n = 0; n < depth; n++) free.call('offer', BufferClass.callStatic('allocate', capacity + 20))
@@ -114,6 +115,9 @@ export function attach(call: JavaObject, session = 0, boost = false) {
             const rate = meta.getInt32(8)
             const channels = meta.getInt32(12)
             const size = meta.getInt32(16)
+            // Do not join a partial sample from before a dropout to new audio.
+            if (stream && when - lastWrite > 3000) packets = new Packetizer()
+            lastWrite = when
             const batch = packets.push(data.subarray(20, 20 + size), rate, channels)
             const first = Math.max(next, tick - batch.length + 1, cursor)
             if (first - tick > 100 || frames.size + batch.length > 320) throw Error('Audio clock drift')
@@ -161,11 +165,14 @@ export function attach(call: JavaObject, session = 0, boost = false) {
       close,
       active: () => running.call('get') && same(call),
       heard: () => heard,
+      waitingForStream: () => stream && (!heard || Number(Clock.callStatic('elapsedRealtime')) - start - lastRemote * 10 > 3000),
       read(max: number, final = false) {
         if (failed.call('get')) throw Error('Audio hook failed or queue full')
         const buffered = Math.max(remote.drain(final), local?.drain(final) ?? 0)
         const elapsed = Number(Clock.callStatic('elapsedRealtime')) - start
-        if (!final && elapsed - lastRemote * 10 > (stream ? 15000 : 3000)) throw Error('No matching playout')
+        // RTMP can buffer indefinitely. Keep emitting timed silence for the muxer
+        // while the session controller checks for a replacement player or call end.
+        if (!stream && !final && elapsed - lastRemote * 10 > 3000) throw Error('No matching playout')
         const due = Math.floor(elapsed / 10) - 10
         if (!final && due - cursor > 300) throw Error('Audio worker stalled')
         // At stop, include queued frames even if the device delivered them in a burst.
