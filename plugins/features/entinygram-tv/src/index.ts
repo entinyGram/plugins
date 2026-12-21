@@ -8,6 +8,7 @@ let loaded = false
 let bridge: JavaObject | undefined
 let closed = false
 let checking = false
+let progress = ''
 let favorites = false
 let filter = ''
 let serial = 0
@@ -62,6 +63,38 @@ function add(items: Channel[]) {
   ui.toast('Added ' + count + ' channels')
 }
 
+// Read one source at a time so memory use does not scale with the number of files.
+async function importSources(sources: Array<() => Promise<Channel[]>>, invalid = 0) {
+  if (closed || progress || (!sources.length && !invalid)) return
+  let added = 0
+  let failed = invalid
+  try {
+    for (const [i, read] of sources.entries()) {
+      if (closed) return
+      progress = 'Importing ' + (i + 1) + '/' + sources.length
+      page.invalidate()
+      try {
+        const items = await read()
+        if (closed) return
+        const next = merge(channels, items)
+        const count = next.length - channels.length
+        if (count) {
+          save(next)
+          added += count
+        }
+      } catch { failed++ }
+    }
+    if (added) {
+      favorites = false
+      filter = ''
+    }
+    ui.toast('Added ' + added + ' channels · ' + failed + (failed === 1 ? ' source skipped' : ' sources skipped'))
+  } finally {
+    progress = ''
+    if (!closed) page.invalidate()
+  }
+}
+
 async function scan() {
   if (checking) return
   checking = true
@@ -104,19 +137,32 @@ const page = ui.settingsPage({
       const name = await ui.prompt({ title: 'Channel name', value: new URL(url).hostname })
       if (name?.trim()) add([{ url, name: name.trim().slice(0, 100), favorite: false }])
     }, 'Only use trusted streams. URLs are saved locally in plaintext.'),
-    action('Import M3U file', async () => {
-      const file = await ui.pickFile()
-      if (!file) return
-      if (file.size > 262144) throw Error()
-      add(playlist(await file.text()))
-    }, 'UTF-8 · absolute HTTPS links · up to 256 KiB'),
-    action('Import M3U URL', async () => {
-      const input = await ui.prompt({ title: 'Trusted HTTPS playlist' })
-      if (!input) return
-      const url = address(input)
-      const body = await request(url, false)
-      if (!closed) add(playlist(body, url))
-    }, 'Direct network requests can bypass the Telegram proxy.'),
+    ...(progress ? [ui.header(progress)] : []),
+    action('Import M3U files', async () => {
+      if (progress) return
+      const files = await ui.pickFile({ multiple: true })
+      await importSources(files.map(file => async () => {
+        if (file.size > 262144) throw Error()
+        return playlist(await file.text())
+      }))
+    }, 'Select one or more UTF-8 files · absolute HTTPS links · 256 KiB each'),
+    action('Import M3U URLs', async () => {
+      if (progress) return
+      const input = await ui.prompt({ title: 'Trusted HTTPS playlists', hint: 'Separate URLs with spaces or new lines' })
+      if (!input?.trim()) return
+      let invalid = 0
+      const seen = new Set<string>()
+      const sources: Array<() => Promise<Channel[]>> = []
+      for (const raw of input.trim().split(/\s+/)) {
+        let url: string
+        try { url = address(raw) }
+        catch { invalid++; continue }
+        if (seen.has(url)) continue
+        seen.add(url)
+        sources.push(async () => playlist(await request(url, false), url))
+      }
+      await importSources(sources, invalid)
+    }, 'Paste one or more links. Direct requests can bypass the Telegram proxy.'),
     action(checking ? 'Checking…' : 'Check channels', scan, 'Contacts all saved hosts. A reachable playlist does not guarantee playback.'),
     action('Remove unreachable channels', async () => {
       if (checking) return
