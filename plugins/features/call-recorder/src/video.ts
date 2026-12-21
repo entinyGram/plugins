@@ -221,9 +221,23 @@ export function video(owner: JavaObject, stream: boolean, path: string, mode = 0
     }
     if (surface) attempt(() => surface!.call('release'))
     try {
+      const duration = Math.floor(samples * 1000000 / 16000)
+      // MP4 otherwise repeats the previous packet duration, even when the
+      // final video interval is shorter or AAC has padded its last packet.
+      if (started && save && written && last[1] >= 0) {
+        const empty = cls('java.nio.ByteBuffer').callStatic('allocateDirect', 1)
+        for (let i = 0; i < 2; i++) {
+          if (duration <= last[i] || duration - last[i] > 500000) continue
+          const end = new Info()
+          end.setField('offset', 0)
+          end.setField('size', 0)
+          end.setField('flags', 4)
+          end.setField('presentationTimeUs', duration)
+          mux!.call('writeSampleData', tracks[i], empty, end)
+        }
+      }
       if (started) mux!.call('stop')
       if (!save || !picture || !written || last[1] < 0) return false
-      const duration = (samples * 1000000) / 16000
       if (last.some((pts) => Math.abs(pts - duration) > 500000)) return false
       let marker: string | undefined
       attempt(() => {

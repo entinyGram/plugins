@@ -294,6 +294,7 @@ console.log('PASS alternate encoder and storage reserve')
 // Simulate the Android 11 software encoder's two AAC-LC priming packets.
 // A 100 ms input needs two playable packets, with zero padding only at EOF.
 const samplesWritten: number[] = []
+const ends = new Map<number, number>()
 let eos = -1
 class SoftwareAudio extends Encoder {
   bytes = 0
@@ -311,10 +312,18 @@ class SoftwareAudio extends Encoder {
   }
 }
 classes.MediaCodec = { callStatic: (_: string, mime: string) =>
-  mime.startsWith('audio/') ? new SoftwareAudio() : new Encoder() }
+  mime.startsWith('audio/') ? new SoftwareAudio() : new (class extends Encoder {
+    dequeueOutputBuffer(info: J) {
+      const index = super.dequeueOutputBuffer(info)
+      if (index >= 0 && this.ending) info.setField('presentationTimeUs', 80000)
+      return index
+    }
+  })() }
 classes.Build$VERSION = { getStaticField: () => 30 }
 classes.MediaMuxer = class extends Mux {
   writeSampleData(i: number, _: unknown, info: J) {
+    if (info.getField('size') === 0 && info.getField('flags') === 4)
+      ends.set(i, info.getField('presentationTimeUs'))
     if (info.getField('size') === 384) samplesWritten.push(info.getField('presentationTimeUs'))
     super.writeSampleData(i)
   }
@@ -324,6 +333,7 @@ const aligned = video(owner as any, true, 'aligned.mp4')
 aligned.push(new Uint8Array(3200))
 assert.ok(aligned.close())
 assert.equal(eos, 256000)
+assert.deepEqual([...ends.values()], [100000, 100000])
 assert.deepEqual(samplesWritten, [0, 64000])
 console.log('PASS Android 11 C2 AAC priming removal and tail padding')
 
