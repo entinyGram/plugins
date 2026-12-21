@@ -2,6 +2,8 @@ import { extract, share } from './links.js'
 import { format, parse } from './list.js'
 
 interface Host {
+  beginAction: () => boolean
+  endAction: () => void
   load: () => void
   selected: () => string
   connect: (line: string) => void
@@ -119,8 +121,11 @@ export function quick(host: Host) {
 
   function action(line: string, op: string) {
     if (stopped) return
+    let acquired = false
     try {
       if (op === 'Copy') return copy(line)
+      acquired = host.beginAction()
+      if (!acquired) return ui.toast('Another plugin controls the proxy. Stop it first.')
       if (op === 'Connect') {
         store(line, false)
         host.connect(line)
@@ -133,6 +138,7 @@ export function quick(host: Host) {
       }
       redraw()
     } catch { fail() }
+    finally { if (acquired) host.endAction() }
   }
 
   async function offer(line?: string) {

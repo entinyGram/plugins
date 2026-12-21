@@ -225,7 +225,10 @@ async function confirmAction(title: string) {
 }
 
 function connect(line: string) {
-  engine().call('select', ...params(line))
+  if (engine().call('select', ...params(line)) === false) {
+    ui.toast('Another plugin controls the proxy. Stop it first.')
+    throw Error('Route in use')
+  }
   generation++
   suspended = false
   lastSwitch = Date.now()
@@ -235,6 +238,8 @@ function connect(line: string) {
 }
 
 const shortcuts = quick({
+  beginAction: () => engine().call('beginAction') !== false,
+  endAction: () => { manager?.call('endAction') },
   load, selected: () => active, connect, stop, refresh: () => page.invalidate(),
   check: line => job('check', ...params(line)),
 })

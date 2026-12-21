@@ -2,12 +2,14 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 
+let blocked = false
 let vpn = false
 let page, unload, config, answer, response, tick
 const calls = []
 class Manager {
   call(name, ...args) {
     calls.push([name, ...args])
+    if (name === 'beginAction') return !blocked
     if (name === 'poll') return typeof response === 'function' ? response(args[0]) : response
     if (name === 'vpnActive') return vpn
     if (name === 'state') return 'Active'
@@ -130,10 +132,16 @@ assert.deepEqual(panelArgs.slice(1,3), [true, false])
 panelArgs[5]()
 await flush()
 assert.equal(saved.length, 0)
+blocked = true
+panelArgs[4]()
+await flush()
+assert.equal(saved.length, 0)
+assert.equal(calls.at(-1)[0], "beginAction")
+blocked = false
 panelArgs[4]()
 await flush()
 assert.equal(saved.length, 1)
-assert.equal(calls.at(-2)[0], 'select')
+assert.deepEqual(calls.slice(-3).map(c => c[0]), ['select', 'state', 'endAction'])
 panelArgs[4]()
 await flush()
 panelArgs[7]()
