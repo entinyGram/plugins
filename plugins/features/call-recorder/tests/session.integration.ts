@@ -36,13 +36,17 @@ mock.module('../src/capture.js', () => ({
 }))
 const prefs = new Map<string, string>()
 const clips: { name: string, mode: number, quality: number }[] = []
-let low = false, picture = true
+let low = false, picture = true, failHevc = false
+const selected: string[] = []
 mock.module('../src/video.js', () => ({
   resumeVideo: () => false,
-  video(_: unknown, stream: boolean, name: string, mode: number, quality: number) {
+  video(_: unknown, stream: boolean, name: string, mode: number, quality: number, options: { codec: string }) {
+    selected.push(options.codec)
+    const hevc = options.codec === 'hevc'
     clips.push({ name, mode, quality })
     return {
-      visible: () => picture, lowSpace: () => low, push() {}, pause() {},
+      visible: () => picture, lowSpace: () => low, hevc, pause() {},
+      push() { if (hevc && failHevc) throw Error('HEVC stopped') },
       close(save: boolean) {
         if (!save || !picture) return false
         files.set(name, 1024)
@@ -244,3 +248,16 @@ assert.ok(!files.has(clips[3].name))
 await click('Stop and save')
 assert.deepEqual([...files.keys()], [clips[3].name])
 console.log('PASS optional single-file mode')
+
+files.clear()
+prefs.set('videoCodec', '2')
+now += 5000
+await click('Record current')
+advance(2)
+failHevc = true
+advance(3)
+assert.deepEqual(selected.slice(-2), ['hevc', 'avc'])
+await click('Stop and save')
+assert.ok([...files.keys()].some(path => path.endsWith('.pcm')))
+assert.ok(files.has(clips.at(-1)!.name))
+console.log('PASS runtime HEVC failure keeps previous audio and switches to a separate AVC clip')

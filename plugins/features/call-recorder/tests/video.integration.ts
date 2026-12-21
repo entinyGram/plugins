@@ -366,6 +366,64 @@ short.push(new Uint8Array(3200))
 assert.ok(short.close())
 console.log('PASS buffered video survives a late AAC format at EOS')
 
+// Capture the formats sent to the platform, including fallback attempts.
+classes.MediaMuxer = Mux
+let hardware = true, api = 30, rejectHevc = false, rejectCustom = false
+classes.Build$VERSION = { getStaticField: () => api }
+const requested: string[] = []
+info.call = (method: string) => ({
+  isEncoder: true, getSupportedTypes: ['video/hevc'], getName: 'vendor.hevc',
+  isHardwareAccelerated: hardware,
+} as any)[method]
+const formats = new Map<string, Record<string, number>>()
+classes.MediaFormat = { callStatic: (_: string, mime: string) => {
+  const values: Record<string, number> = {}
+  formats.set(mime, values)
+  return new (class extends Format {
+    setInteger(k: string, n: number) { values[k] = n }
+  })(mime)
+} }
+classes.MediaCodec = { callStatic: (_: string, name: string) => {
+  requested.push(name)
+  if (rejectHevc && name.includes('hevc')) throw Error('HEVC rejected')
+  if (rejectCustom && name === 'video/avc' && formats.get(name)?.['frame-rate'] !== 10)
+    throw Error('unsupported rate')
+  return new Encoder()
+} }
+const opts = { codec: 'auto' as const, videoRate: 2000000, audioRate: 32000, fps: 30 }
+for (const fps of [10, 15, 24, 30]) {
+  const clip = video(owner as any, true, 'auto.mp4', 0, 0, { ...opts, fps })
+  assert.equal(clip.hevc, true)
+  assert.equal(requested.at(-2), 'vendor.hevc')
+  assert.equal(formats.get('video/hevc')?.['frame-rate'], fps)
+  assert.equal(formats.get('video/hevc')?.bitrate, opts.videoRate)
+  assert.equal(formats.get('audio/mp4a-latm')?.bitrate, opts.audioRate)
+  const offset = swaps.length
+  for (let i = 0; i < 100; i++) clip.push(new Uint8Array(320))
+  assert.deepEqual(swaps.slice(offset), Array.from({ length: fps }, (_, i) => Math.round(i * 1000 / fps) * 1000000))
+  clip.close(false)
+}
+for (const [level, accelerated] of [[28, true], [30, false]] as const) {
+  api = level
+  hardware = accelerated
+  const clip = video(owner as any, false, 'auto-avc.mp4', 0, 0, opts)
+  assert.equal(clip.hevc, false)
+  clip.close(false)
+}
+const explicit = video(owner as any, true, 'explicit.mp4', 0, 0, { ...opts, codec: 'hevc' })
+assert.equal(explicit.hevc, true)
+explicit.close(false)
+rejectHevc = true
+for (const fallbackRate of [false, true]) {
+  rejectCustom = fallbackRate
+  const clip = video(owner as any, true, 'fallback.mp4', 0, 0, { ...opts, codec: 'hevc' })
+  assert.equal(clip.hevc, false)
+  assert.equal(clip.fps, fallbackRate ? 10 : 30)
+  assert.equal(clip.audioRate, fallbackRate ? 48000 : 32000)
+  clip.close(false)
+}
+console.log('PASS hardware HEVC, explicit codec, legacy AVC, rate fallback and four PCM-clock frame rates')
+
 const { resumeVideo } = await import('../src/video')
 const cache = new J()
 classes.ApplicationLoader = { getStaticField: () => ({ call: () => cache }) }

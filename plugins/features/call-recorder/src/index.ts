@@ -1,6 +1,6 @@
 import { recoverCopies, resumeCopies } from './recovery.js'
 import { modes, sizes } from './composite.js'
-import { resumeVideo, video } from './video.js'
+import { resumeVideo, video, type Encoding } from './video.js'
 import { isStream, streamSession } from './stream.js'
 import { match, type Arm } from './arm.js'
 import { louderWav, block, header, recoverPcm, partBlocks, supported } from './audio.js'
@@ -26,7 +26,13 @@ try {
 }
 const title = 'Call recorder'
 const toast = (message: string) => inu.ui.toast(message)
+const codecs = ['avc', 'auto', 'hevc'] as const
+const rates = [0, 500000, 1000000, 2000000, 4000000, 6000000, 8000000]
+const frames = [10, 15, 24, 30]
+const aac = [48000, 24000, 32000, 64000]
+
 type Session = {
+  encoding: Encoding
   boost: boolean
   paths: string[]
   stage?: string
@@ -106,6 +112,8 @@ function displayStatus(s: Session) {
     ' s · ' +
     Math.ceil((s.total * block) / 1024) +
     ' KB PCM processed' +
+    (s.movie ? ' · ' + (s.movie.hevc ? 'H.265' : 'H.264') + ' · ' + s.movie.fps +
+      ' fps target · ' + s.movie.bitrate / 1000 + ' kbps · AAC ' + s.movie.audioRate / 1000 + ' kbps' : '') +
     (s.savedClips ? ' · ' + s.savedClips + ' MP4 saved' : '')
   )
 }
@@ -219,8 +227,19 @@ function openVideo(s: Session) {
     for (let q = s.quality; q >= 0; q--) {
       try {
         // Prefer a quality that leaves room for one minute of PCM and mux overhead.
-        if (q && free < sizes[q][2] * 60 / 8 + 5000000) continue
-        s.movie = video(s.owner, s.session > 0, name, s.mode, q)
+        const estimate = ((s.encoding.videoRate || sizes[q][2]) + s.encoding.audioRate) * 60 / 8 + 5000000
+        if (q && free < estimate) continue
+        if (!q && free < estimate && s.encoding.videoRate > sizes[q][2]) s.encoding.videoRate = 0
+        s.movie = video(s.owner, s.session > 0, name, s.mode, q, s.encoding)
+        if (s.movie.hevc === false && s.encoding.codec !== 'avc') {
+          if (s.encoding.codec === 'hevc') toast('HEVC unavailable. Using H.264.')
+          s.encoding.codec = 'avc'
+        }
+        if (s.movie.fps && (s.movie.fps !== s.encoding.fps || s.movie.audioRate !== s.encoding.audioRate ||
+          (s.encoding.videoRate && s.movie.bitrate !== s.encoding.videoRate))) {
+          s.encoding = { codec: 'avc', fps: 10, videoRate: 0, audioRate: 48000 }
+          toast('Using compatible H.264 and AAC defaults.')
+        }
         s.mp4 = name
         if (q !== s.quality) toast('Video reduced to ' + sizes[q][1] + 'p')
         s.quality = q
@@ -235,8 +254,8 @@ function openVideo(s: Session) {
   }
 }
 
-function checkpoint(s: Session) {
-  detachVideo(s, s.heard)
+function checkpoint(s: Session, failed = false) {
+  detachVideo(s, !failed && s.heard)
   if (s.mp4 && inu.fs.exists(s.mp4) && inu.fs.stat(s.mp4).size > 0) {
     s.savedClips++
     for (const path of s.paths) attempt(() => inu.fs.rm(path))
@@ -281,6 +300,13 @@ function append(s: Session, final = false) {
     try {
       s.movie.push(bytes)
     } catch {
+      if (s.movie.hevc && !final) {
+        s.encoding.codec = 'avc'
+        // Keep PCM for the interrupted segment, then start a separate AVC clip.
+        toast('HEVC interrupted. Switching to H.264 and keeping recovery audio.')
+        checkpoint(s, true)
+        return
+      }
       s.videoEnabled = false
       detachVideo(s, false)
       toast('Video stopped. Audio continues.')
@@ -496,6 +522,12 @@ async function start(auto?: Arm) {
       videoEnabled: withVideo,
       mode,
       quality: setting('quality', sizes.length),
+      encoding: {
+        codec: codecs[setting('videoCodec', codecs.length)],
+        fps: frames[setting('fps', frames.length)],
+        videoRate: rates[setting('videoRate', rates.length)],
+        audioRate: aac[setting('aacRate', aac.length)],
+      },
       total: 0,
       part: 1,
       valid,
@@ -503,7 +535,9 @@ async function start(auto?: Arm) {
     }
     live = s
     openVideo(s)
-    s.timer = setInterval(() => tick(s), 100)
+    // Poll a little faster than the target. The PCM clock selects the frame slots.
+    s.timer = setInterval(() => tick(s), s.movie && s.encoding.fps > 10
+      ? Math.floor(800 / s.encoding.fps) : 100)
     rememberStatus(s.user, 'Recording started. If interrupted, check local files.')
     refreshStatus(s)
     attempt(() => toast(s.notified ? 'Waiting for audio…' : 'Notification unavailable. Check Call recorder status.'))
@@ -837,6 +871,10 @@ const page = inu.ui.settingsPage({
           'Video quality',
           sizes.map((v) => v[0] + ' × ' + v[1]),
         ),
+        picker('videoCodec', 'MP4 video codec', ['H.264', 'Auto · hardware HEVC or H.264', 'H.265 · H.264 fallback']),
+        picker('fps', 'Target frame rate', frames.map(n => n + ' fps')),
+        picker('videoRate', 'Video bitrate', rates.map(n => n ? n / 1000 + ' kbps' : 'By resolution')),
+        picker('aacRate', 'MP4 audio · AAC-LC mono', aac.map(n => n / 1000 + ' kbps')),
         inu.ui.check({
           id: 'streamBoost',
           text: 'Boost stream audio with peak limiting',

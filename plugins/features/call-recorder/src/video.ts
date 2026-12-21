@@ -70,14 +70,15 @@ export function resumeVideo(path: string, basename: string, size: number) {
 
 // Try the platform default first. Some devices expose another usable
 // encoder (including software implementations) for the same MIME type.
-function* candidates(mime: string) {
-  yield ''
+function* candidates(mime: string, hardwareOnly = false) {
+  if (!hardwareOnly) yield ''
+  if (hardwareOnly && Number(cls('android.os.Build$VERSION').getStaticField('SDK_INT')) < 29) return
   const list = cls('android.media.MediaCodecList')
   const count = Number(list.callStatic('getCodecCount'))
   const array = cls('java.lang.reflect.Array')
   for (let i = 0; i < count; i++) {
     const info = list.callStatic('getCodecInfoAt', i)
-    if (!info.call('isEncoder')) continue
+    if (!info.call('isEncoder') || (hardwareOnly && !info.call('isHardwareAccelerated'))) continue
     const types = info.call('getSupportedTypes')
     for (let j = 0; j < array.callStatic('getLength', types); j++) {
       if (String(array.callStatic('get', types, j)).toLowerCase() === mime) {
@@ -88,8 +89,33 @@ function* candidates(mime: string) {
   }
 }
 
-export function video(owner: JavaObject, stream: boolean, path: string, mode = 0, quality = 0) {
-  const [width, height, bitrate] = sizes[quality]
+export type Encoding = {
+  codec: 'avc' | 'auto' | 'hevc'
+  fps: number
+  videoRate: number
+  audioRate: number
+}
+
+export function video(owner: JavaObject, stream: boolean, path: string, mode = 0, quality = 0,
+  options: Encoding = { codec: 'avc', fps: 10, videoRate: 0, audioRate: 48000 }) {
+  // A failed attempt owns its own muxer and cache file. Release both before retrying.
+  if (options.codec !== 'avc') {
+    try { return createMovie(owner, stream, path, mode, quality, options, true) }
+    catch { /* Retry AVC at the same resolution before lowering quality. */ }
+  }
+  try { return createMovie(owner, stream, path, mode, quality, options, false) }
+  catch (error) {
+    if (!options.videoRate && options.fps === 10 && options.audioRate === 48000) throw error
+    return createMovie(owner, stream, path, mode, quality,
+      { codec: 'avc', fps: 10, videoRate: 0, audioRate: 48000 }, false)
+  }
+}
+
+function createMovie(owner: JavaObject, stream: boolean, path: string, mode: number, quality: number,
+  options: Encoding, hevc: boolean) {
+  const [width, height, defaultRate] = sizes[quality]
+  const bitrate = options.videoRate || defaultRate
+  let nextFrame = 0
   const codec = cls('android.media.MediaCodec')
   const format = cls('android.media.MediaFormat')
   const Info = cls('android.media.MediaCodec$BufferInfo')
@@ -258,22 +284,22 @@ export function video(owner: JavaObject, stream: boolean, path: string, mode = 0
 
   try {
     mux = new (cls('android.media.MediaMuxer'))(file.call('getAbsolutePath'), 0)
-    const v = format.callStatic('createVideoFormat', 'video/avc', width, height)
+    const v = format.callStatic('createVideoFormat', hevc ? 'video/hevc' : 'video/avc', width, height)
     for (const [k, n] of [
       ['color-format', 0x7f000789],
       ['bitrate', bitrate],
-      ['frame-rate', 10],
+      ['frame-rate', options.fps],
       ['i-frame-interval', 1],
     ])
       v.call('setInteger', k, n)
     const a = format.callStatic('createAudioFormat', 'audio/mp4a-latm', 16000, 1)
     a.call('setInteger', 'aac-profile', 2)
-    a.call('setInteger', 'bitrate', 48000)
+    a.call('setInteger', 'bitrate', options.audioRate)
     for (const f of [v, a]) {
       const mime = String(f.call('getString', 'mime'))
       let ready = false
       const tried = new Set<string>()
-      for (const name of candidates(mime)) {
+      for (const name of candidates(mime, f === v && hevc && options.codec === 'auto')) {
         if (tried.has(name)) continue
         let enc: JavaObject | undefined
         try {
@@ -310,6 +336,10 @@ export function video(owner: JavaObject, stream: boolean, path: string, mode = 0
     scene = composite(surface!, mode, quality, (local) => source(owner, stream, local))
     return {
       close,
+      hevc,
+      fps: options.fps,
+      bitrate,
+      audioRate: options.audioRate,
       pause: () => scene!.pause(),
       visible: () => visible,
       lowSpace() {
@@ -333,9 +363,15 @@ export function video(owner: JavaObject, stream: boolean, path: string, mode = 0
           })
           if (ms >= 6000) throw Error('No keyframe')
         }
-        visible = scene!.draw(ms)
-        picture ||= visible
-        drain(0)
+        // Use the PCM clock, excluding pauses. Skip missed slots on slow devices
+        // instead of submitting a burst of copies of the latest camera texture.
+        const slot = Math.floor(samples * options.fps / 16000)
+        if (slot >= nextFrame) {
+          visible = scene!.draw(Math.round(slot * 1000 / options.fps))
+          picture ||= visible
+          nextFrame = slot + 1
+          drain(0)
+        }
 
         queuePcm(bytes)
       },

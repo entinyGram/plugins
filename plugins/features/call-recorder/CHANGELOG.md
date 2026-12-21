@@ -1,3 +1,9 @@
+# 0.5.0 (experimental)
+
+- Add H.265 and hardware-aware Auto modes alongside the default H.264 encoder.
+- Set MP4 video and AAC-LC bitrates and select 10, 15, 24 or 30 fps across all video recording modes.
+- Report selected encoding targets, retry AVC on HEVC setup failure and keep recovery audio when switching clips after a live encoder failure.
+
 # 0.4.0 (experimental)
 
 - Keep RTMP recording through audio gaps, show waiting status and resume on matching playback.
