@@ -1,5 +1,7 @@
 # entinyGram Tunnel
 
+Use the Tunnel switch to start or stop all accounts. On first use it opens gateway setup. To avoid typing, copy a trusted host:port or https://host:port, choose Import HTTPS gateway and confirm the address. Only this action reads the clipboard. Import clears any custom SNI. The saved address is reused on subsequent starts. The switch indicates an active session, including retries. Wait for Verified before relying on the route.
+
 Optional Android 8+ plugin. Requires a trusted TLS gateway accepting HTTP/1.1 CONNECT to numeric Telegram destinations. No bundled endpoint, VPN, external app, native Hellgram engine or device-wide routing. Only Telegram's native proxy path is affected. Calls and other network clients may use a different route.
 
 1. Stop other proxy managers including Proxy Tools. Enter a DNS name or IPv4 address and port (default 443). An optional DNS override sets both SNI and the verified certificate identity. Only use a name you trust.

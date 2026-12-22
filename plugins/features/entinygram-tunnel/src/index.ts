@@ -36,19 +36,29 @@ function refresh() {
   }
 }
 
-function button(text: string, action: () => unknown, subtitle = '') {
-  return ui.button({ text, subtitle, onClick: async () => {
+function guarded(action: () => unknown) {
+  return async () => {
     if (busy || closed) return
     busy = true
     try {
       await action()
       if (!closed) {
+        if (running) refresh()
         localStorage.setItem('gateway', JSON.stringify(config))
-        refresh()
       }
-    } catch { if (!closed) ui.toast('Check gateway, network address and Android compatibility') }
+    } catch { if (!closed) fail(running ? 'Tunnel action failed. Check the current session.' : 'Check settings, JVM access and Android 8+ compatibility.') }
     finally { busy = false; if (!closed) page.invalidate() }
-  } })
+  }
+}
+
+function button(text: string, action: () => unknown, subtitle = '') {
+  return ui.button({ text, subtitle, onClick: guarded(action) })
+}
+
+function fail(message: string) {
+  error = message
+  ui.toast(message)
+  return false
 }
 
 function hostname(value: string) {
@@ -56,28 +66,40 @@ function hostname(value: string) {
     /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(part))
 }
 
-async function configure() {
-  const value = await ui.prompt({ title: 'Trusted HTTPS CONNECT gateway', hint: 'gateway.example.org:443',
-    value: config.host ? config.host + ':' + config.port : '' })
-  if (value == null) return
-  const match = /^([^:]+)(?::([0-9]{1,5}))?$/.exec(value.trim())
-  if (!match || !hostname(match[1])) throw Error()
+function endpoint(input: string) {
+  const match = /^(?:https:\/\/)?([^:/]+)(?::([0-9]{1,5}))?\/?$/i.exec(input.trim())
+  if (!match || !hostname(match[1])) return
+  const host = match[1]
+  if (/^[0-9.]+$/.test(host) && (host.split('.').length !== 4 ||
+    host.split('.').some(part => Number(part) > 255 || /^0[0-9]/.test(part)))) return
   const port = Number(match[2] || 443)
-  if (port < 1 || port > 65535) throw Error()
-  if (config.host !== match[1]) config.sni = ''
-  config.host = match[1]
-  config.port = port
+  if (port >= 1 && port <= 65535) return { host, port }
+}
+
+async function configure(importing = false) {
+  const candidate = importing ? endpoint(inu.clipboard.read() || '') : undefined
+  if (importing && !candidate) return fail('Copy a trusted HTTPS gateway as host:port first.')
+  const value = await ui.prompt({ title: 'Trusted HTTPS CONNECT gateway', hint: 'gateway.example.org:443',
+    value: candidate ? candidate.host + ':' + candidate.port : config.host ? config.host + ':' + config.port : '' })
+  if (value == null || closed) return false
+  const next = endpoint(value)
+  if (!next) return fail('Enter a hostname or IPv4 address and port 1–65535.')
+  if (config.host !== next.host || importing) config.sni = ''
+  Object.assign(config, next)
+  error = ''
+  return true
 }
 
 async function connect() {
-  if (!config.host) return ui.toast('Set a gateway first')
+  if (!config.host && !(await configure())) return
+  if (closed) return
   const user = await ui.prompt({ title: 'Gateway user (blank for none)', hint: 'Session only' })
   if (user == null || closed) return
-  if (user.includes(':')) throw Error()
+  if (user.includes(':')) return fail('Gateway username cannot contain a colon.')
   const pass = user ? await ui.prompt({ title: 'Password (visible during entry)', hint: 'Session only' }) : ''
   if (pass == null || closed) return
   if (engine().call('start', config.host, config.port, config.sni, user, pass, config.profile) === false) {
-    ui.toast('Another plugin controls the proxy. Stop it first.')
+    fail('Another plugin controls the proxy. Stop it first.')
     return
   }
   running = true
@@ -87,12 +109,24 @@ function stop() {
   lan = ''
   manager?.call('stop')
   running = false
+  status = 'Off'
+  error = ''
 }
 
 const page = ui.settingsPage({
   title: 'entinyGram Tunnel',
   items: () => [
-    button('Tunnel · ' + status, refresh, 'Last Telegram probe only. Last error: ' + (error || 'none')),
+    ui.check({
+      id: 'tunnel',
+      text: 'Tunnel · ' + status,
+      checked: running,
+      subtitle: error ? 'Last error: ' + error : running
+        ? 'Last Telegram check shown above. Switch off to restore proxy.'
+        : config.host ? 'Connect all accounts via ' + config.host : 'Set up a trusted HTTPS gateway to connect all accounts.',
+      onChange: enabled => guarded(() => {
+        if (enabled !== running) return enabled ? connect() : stop()
+      })(),
+    }),
     ...(running ? [
       button('Stop and restore app proxy', stop, 'Also stops LAN sharing'),
       button('Reconnect now', () => manager?.call('reconnect'), 'Interrupts existing tunnel connections'),
@@ -106,11 +140,13 @@ const page = ui.settingsPage({
       }, 'SOCKS5 credentials and traffic to this phone are not encrypted by the plugin. Stop to revoke.'),
     ] : [
       button('HTTPS gateway', configure, config.host ? config.host + ':' + config.port : 'Required · hostname or IPv4'),
+      button('Import HTTPS gateway', () => configure(true), 'Review clipboard address before saving'),
       button('Custom SNI and certificate name', async () => {
         const name = await ui.prompt({ title: 'TLS name · blank uses gateway', value: config.sni })
         if (name == null) return
-        if (name && (!hostname(name) || /^[0-9.]+$/.test(name))) throw Error()
+        if (name && (!hostname(name) || /^[0-9.]+$/.test(name))) return fail('SNI requires a DNS hostname.')
         config.sni = name
+        error = ''
       }, config.sni || 'Gateway host'),
       button('Performance · ' + profiles[config.profile], () => {
         config.profile = (config.profile + 1) % profiles.length

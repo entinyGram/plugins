@@ -4,7 +4,6 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.*;
 import org.json.JSONObject;
-import java.io.*;
 
 import java.lang.reflect.*;
 import java.util.concurrent.*;
@@ -118,6 +117,7 @@ public final class Manager {
                                 apply.invoke(null, i, "127.0.0.1", t.port(), "tg", t.token, "");
                         }
                         failures = 0;
+                        lastError = "";
                         status("Verified " + ms + " ms");
                         schedule(interval);
                         return;
