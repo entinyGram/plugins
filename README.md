@@ -22,6 +22,7 @@ every plugin is a standalone `.inu.js` bundle with its own settings page under `
 | :--- | :--- | :---: | :---: | :--- |
 | [text animation](plugins/features/text-animation/) | `entinygram.text-animation` | `1.2.0` | deprecated | animated typing and deleting in the message input |
 | [2gis](plugins/features/2gis/) | `entinygram.2gis` | `1.2.0` | active | 2gis map tiles and location previews, needs an api key |
+| [entinyGram Tunnel](plugins/features/entinygram-tunnel/) | `entinygram.tunnel` | `0.1.0` | active | optional TLS CONNECT gateway for Telegram with verified probes and LAN sharing |
 | [calendar systems](plugins/features/calendar-systems/) | `entinygram.calendar-systems` | `1.2.0` | active | hijri, persian, indian and other calendars for dates |
 | [doc viewer](plugins/features/doc-viewer/) | `entinygram.doc-viewer` | `1.2.1` | active | in-app viewer for pdf, docx, xlsx, text, code, images, archives |
 | [call avatar](plugins/features/call-avatar/) | `entinygram.call-avatar` | `1.2.0` | active | full-screen caller photo in voice calls |
@@ -34,6 +35,7 @@ every plugin is a standalone `.inu.js` bundle with its own settings page under `
 | [blocked avatars](plugins/features/blocked-avatars/) | `entinygram.blocked-avatars` | `1.2.0` | active | avatar markers and optional local block signals with per-account history |
 | [voice changer](plugins/features/voice-changer/) | `entinygram.voice-changer` | `1.2.0` | active | changes your voice in voice and video messages and calls |
 | [entinyGram TV](plugins/features/entinygram-tv/) | `entinygram.tv` | `1.0.0` | experimental | personal HLS playlists, favorites, track controls and PiP (Android 8+) |
+| [proxy tools](plugins/features/proxy-tools/) | `entinygram.proxy-tools` | `1.2.0` | experimental | proxy shortcuts, subscriptions, fastest route selection, login controls, HTTP(S) CONNECT and VPN pause (Android 8+) |
 
 ## install
 

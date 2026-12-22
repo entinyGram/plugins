@@ -100,6 +100,13 @@
         "@inugram/plugin-types": "workspace:*",
       },
     },
+    "plugins/features/proxy-tools": {
+      "name": "@entiny-plugins/proxy-tools",
+      "devDependencies": {
+        "@inugram/cli": "workspace:*",
+        "@inugram/plugin-types": "workspace:*",
+      },
+    },
     "plugins/features/reg-date": {
       "name": "@entiny-plugins/reg-date",
       "devDependencies": {
@@ -116,6 +123,13 @@
     },
     "plugins/features/voice-changer": {
       "name": "@entiny-plugins/voice-changer",
+      "devDependencies": {
+        "@inugram/cli": "workspace:*",
+        "@inugram/plugin-types": "workspace:*",
+      },
+    },
+    "plugins/features/entinygram-tunnel": {
+      "name": "@entiny-plugins/entinygram-tunnel",
       "devDependencies": {
         "@inugram/cli": "workspace:*",
         "@inugram/plugin-types": "workspace:*",
@@ -220,6 +234,8 @@
 
     "@entiny-plugins/presence-dots": ["@entiny-plugins/presence-dots@workspace:plugins/features/presence-dots"],
 
+    "@entiny-plugins/proxy-tools": ["@entiny-plugins/proxy-tools@workspace:plugins/features/proxy-tools"],
+
     "@entiny-plugins/reg-date": ["@entiny-plugins/reg-date@workspace:plugins/features/reg-date"],
 
     "@entiny-plugins/sdk": ["@entiny-plugins/sdk@workspace:plugins/core/sdk"],
@@ -227,6 +243,8 @@
     "@entiny-plugins/text-animation": ["@entiny-plugins/text-animation@workspace:plugins/features/text-animation"],
 
     "@entiny-plugins/voice-changer": ["@entiny-plugins/voice-changer@workspace:plugins/features/voice-changer"],
+
+    "@entiny-plugins/entinygram-tunnel": ["@entiny-plugins/entinygram-tunnel@workspace:plugins/features/entinygram-tunnel"],
 
     "@entiny-plugins/yandex": ["@entiny-plugins/yandex@workspace:plugins/features/yandex"],
 
