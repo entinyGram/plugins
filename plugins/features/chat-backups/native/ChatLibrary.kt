@@ -15,6 +15,29 @@ internal class ChatLibrary(private val base: File) {
     fun snapshots(owner: Long) = root(owner).listFiles().orEmpty()
         .filter { it.isDirectory && it.name.length == 64 }.sortedByDescending { it.lastModified() }
 
+    // Delete only the exact snapshots shown when the user confirmed.
+    fun delete(owner: Long, targets: List<File>, active: () -> Unit) {
+        val dir = root(owner)
+        require(targets.isNotEmpty() && dir.canonicalFile == File(base.canonicalFile, "chat-library/$owner"))
+        val available = snapshots(owner).toSet()
+        require(targets.all { it in available && it.name.matches(Regex("[a-f0-9]{64}")) })
+        for (folder in targets.distinct()) {
+            active()
+            // walkFileTree does not follow symbolic links.
+            java.nio.file.Files.walkFileTree(folder.toPath(), object : java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
+                override fun visitFile(path: java.nio.file.Path, attrs: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult {
+                    java.nio.file.Files.delete(path)
+                    return java.nio.file.FileVisitResult.CONTINUE
+                }
+                override fun postVisitDirectory(path: java.nio.file.Path, error: java.io.IOException?): java.nio.file.FileVisitResult {
+                    if (error != null) throw error
+                    java.nio.file.Files.delete(path)
+                    return java.nio.file.FileVisitResult.CONTINUE
+                }
+            })
+        }
+    }
+
     fun restore(owner: Long, input: InputStream, active: () -> Unit, progress: (Int) -> Unit) {
         val temp = File(root(owner), ".part-${UUID.randomUUID()}")
         check(temp.mkdirs())

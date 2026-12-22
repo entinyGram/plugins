@@ -14,7 +14,7 @@ import java.util.Date
 import kotlin.concurrent.thread
 import org.telegram.ui.ActionBar.BaseFragment
 
-class BackupScreen(private val mode: String, private val fa: Boolean) : BaseFragment() {
+class BackupScreen(private val mode: String, private val language: String) : BaseFragment() {
     private val host by lazy { Host(getCurrentAccount()) }
     private lateinit var panel: LinearLayout
     private lateinit var app: Context
@@ -32,7 +32,13 @@ class BackupScreen(private val mode: String, private val fa: Boolean) : BaseFrag
     @Volatile private var publishing = false
     private var dialog: AlertDialog? = null
     private val ctx get() = panel.context
-    private fun tr(en: String, ir: String) = if (fa) ir else en
+    private val fa = language == "fa"
+    private fun tr(en: String, ir: String, ru: String, uk: String) = when (language) {
+        "fa" -> ir
+        "ru" -> ru
+        "uk" -> uk
+        else -> en
+    }
     private fun notice(msg: String) = Toast.makeText(app, msg, Toast.LENGTH_LONG).show()
     private fun active() {
         check(!gone && !canceled)
@@ -50,9 +56,9 @@ class BackupScreen(private val mode: String, private val fa: Boolean) : BaseFrag
         val view = ScrollView(context).apply { addView(panel) }
         fragmentView = view
         if (!busy) home() else {
-            label(tr("Working…", "در حال انجام…"))
+            label(tr("Working…", "در حال انجام…", "Выполняется…", "Виконується…"))
             panel.addView(Button(ctx).apply {
-                text = tr("Cancel", "لغو")
+                text = tr("Cancel", "لغو", "Отмена", "Скасувати")
                 setOnClickListener { synchronized(this@BackupScreen) { if (!publishing) canceled = true } }
             })
         }
@@ -77,7 +83,7 @@ class BackupScreen(private val mode: String, private val fa: Boolean) : BaseFrag
     private fun safe(block: () -> Unit) {
         if (gone || busy || pending != 0) return
         try { host.active(); block() } catch (_: Throwable) {
-            notice(tr("Account or app version unavailable", "حساب یا نسخهٔ برنامه در دسترس نیست"))
+            notice(tr("Account or app version unavailable", "حساب یا نسخهٔ برنامه در دسترس نیست", "Аккаунт или версия приложения недоступны", "Обліковий запис або версія застосунку недоступні"))
         }
     }
 
@@ -107,31 +113,31 @@ class BackupScreen(private val mode: String, private val fa: Boolean) : BaseFrag
     private fun home() {
         panel.removeAllViews()
         panel.addView(Button(ctx).apply {
-            text = tr("Back", "بازگشت")
+            text = tr("Back", "بازگشت", "Назад", "Назад")
             setOnClickListener { finishFragment() }
         })
-        button(tr("Import backup", "وارد کردن بکاپ") + " · .egchats") { pick(IMPORT) }
-        button(tr("Local archive", "آرشیو محلی")) { snapshots() }
-        button(tr("Select chats", "انتخاب چت‌ها") + " (${chats.size})") { choose() }
+        button(tr("Import backup", "وارد کردن بکاپ", "Импортировать копию", "Імпортувати копію") + " · .egchats") { pick(IMPORT) }
+        button(tr("Local archive", "آرشیو محلی", "Локальный архив", "Локальний архів")) { snapshots() }
+        button(tr("Select chats", "انتخاب چت‌ها", "Выбрать чаты", "Вибрати чати") + " (${chats.size})") { choose() }
         label(tr("Includes saved deletions and edits. Leave all media unchecked for text only.",
-            "پیام‌های حذف‌شده و ویرایش‌های ذخیره‌شده هم لحاظ می‌شوند. برای بکاپ متنی هیچ رسانه‌ای انتخاب نکنید."))
+            "پیام‌های حذف‌شده و ویرایش‌های ذخیره‌شده هم لحاظ می‌شوند. برای بکاپ متنی هیچ رسانه‌ای انتخاب نکنید.", "Включены сохранённые удаления и правки. Для копии только с текстом не выбирайте медиа.", "Включено збережені видалення й правки. Для копії лише з текстом не вибирайте медіа."))
         val keys = listOf("PHOTO","VIDEO","VOICE","ROUND","STICKER","GIF","DOCUMENT")
         val titles = tr("Photos|Videos|Voice notes|Video messages|Stickers|GIFs|Documents and files",
-            "عکس|ویدیو|صدا|پیام ویدیویی|استیکر|گیف|سند و فایل").split('|')
-        button(tr("All media / text only", "همهٔ رسانه‌ها / فقط متن")) {
+            "عکس|ویدیو|صدا|پیام ویدیویی|استیکر|گیف|سند و فایل", "Фото|Видео|Голосовые сообщения|Видеосообщения|Стикеры|GIF|Документы и файлы", "Фото|Відео|Голосові повідомлення|Відеоповідомлення|Наліпки|GIF|Документи й файли").split('|')
+        button(tr("All media / text only", "همهٔ رسانه‌ها / فقط متن", "Все медиа или только текст", "Усі медіа або лише текст")) {
             if (types.size == keys.size) types.clear() else types.addAll(keys)
             home()
         }
         keys.forEachIndexed { index, key ->
             toggle(titles[index], key in types) { if (it) types.add(key) else types.remove(key) }
         }
-        if (ChatBackupCipher.supported) toggle(tr("Encrypt backup", "رمزگذاری بکاپ"), encrypt) { encrypt = it }
+        if (ChatBackupCipher.supported) toggle(tr("Encrypt backup", "رمزگذاری بکاپ", "Зашифровать копию", "Зашифрувати копію"), encrypt) { encrypt = it }
         else encrypt = false
-        button(tr("Create backup", "ساخت بکاپ")) {
+        button(tr("Create backup", "ساخت بکاپ", "Создать копию", "Створити копію")) {
             if (chats.isEmpty()) choose() else prepare()
         }
         label(tr("Keep this screen open. Uncached media may use mobile data. Encryption needs Android 8+. Lost passwords cannot be recovered.",
-            "صفحه را باز نگه دارید. دریافت رسانه‌ها ممکن است اینترنت مصرف کند. رمزگذاری نیازمند اندروید ۸ به بالاست و رمز فراموش‌شده قابل بازیابی نیست."))
+            "صفحه را باز نگه دارید. دریافت رسانه‌ها ممکن است اینترنت مصرف کند. رمزگذاری نیازمند اندروید ۸ به بالاست و رمز فراموش‌شده قابل بازیابی نیست.", "Не закрывайте экран. Загрузка медиа может расходовать мобильный трафик. Для шифрования нужен Android 8+. Забытый пароль восстановить нельзя.", "Не закривайте екран. Завантаження медіа може використовувати мобільний трафік. Для шифрування потрібен Android 8+. Забутий пароль відновити неможливо."))
         if (mode == "archive") listSnapshots()
     }
 
@@ -142,7 +148,7 @@ class BackupScreen(private val mode: String, private val fa: Boolean) : BaseFrag
             safe {
                 val ids = (args[0] as List<*>).map { it as Long }
                 if (args[1] != 0 || ids.any { it == 0L || type(TG + "messenger.DialogObject").call("isEncryptedDialog", it) != false })
-                    notice(tr("Select individual cloud chats only", "فقط چت‌های ابری مشخص را انتخاب کنید"))
+                    notice(tr("Select individual cloud chats only", "فقط چت‌های ابری مشخص را انتخاب کنید", "Выберите отдельные облачные чаты", "Виберіть окремі хмарні чати"))
                 else { chats.clear(); chats.addAll(ids); home() }
             }
         })
@@ -156,7 +162,7 @@ class BackupScreen(private val mode: String, private val fa: Boolean) : BaseFrag
         panel.removeAllViews()
         val status = label(title)
         val stop = Button(ctx).apply {
-            text = tr("Cancel", "لغو")
+            text = tr("Cancel", "لغو", "Отмена", "Скасувати")
             setOnClickListener { synchronized(this@BackupScreen) { if (!publishing) canceled = true } }
         }
         panel.addView(stop)
@@ -178,11 +184,11 @@ class BackupScreen(private val mode: String, private val fa: Boolean) : BaseFrag
                     error is ChatBackupSpace.Shortage -> {
                         val needed = Formatter.formatFileSize(app, error.needed)
                         val free = Formatter.formatFileSize(app, error.available)
-                        label(tr("Temporary space required $needed, available $free", "فضای موقت لازم $needed، موجود $free"))
-                        notice(tr("Not enough space", "فضای کافی نیست"))
+                        label(tr("Temporary space required $needed, available $free", "فضای موقت لازم $needed، موجود $free", "Требуется $needed временного места, доступно $free", "Потрібно $needed тимчасового місця, доступно $free"))
+                        notice(tr("Not enough space", "فضای کافی نیست", "Недостаточно места", "Недостатньо місця"))
                     }
                     error != null -> notice(tr("Failed. Check file, account, password, connection and space.",
-                        "عملیات ناموفق بود. فایل، حساب، رمز، اتصال و فضا را بررسی کنید."))
+                        "عملیات ناموفق بود. فایل، حساب، رمز، اتصال و فضا را بررسی کنید.", "Ошибка. Проверьте файл, аккаунт, пароль, подключение и свободное место.", "Помилка. Перевірте файл, обліковий запис, пароль, з’єднання та вільне місце."))
                     else -> {
                         val value = result.getOrThrow()
                         try {
@@ -190,7 +196,7 @@ class BackupScreen(private val mode: String, private val fa: Boolean) : BaseFrag
                             done(value)
                         } catch (_: Throwable) {
                             (value as? File)?.delete()
-                            notice(tr("Account or file picker unavailable", "حساب یا انتخابگر فایل در دسترس نیست"))
+                            notice(tr("Account or file picker unavailable", "حساب یا انتخابگر فایل در دسترس نیست", "Аккаунт или выбор файлов недоступны", "Обліковий запис або вибір файлів недоступні"))
                         }
                     }
                 }
@@ -201,14 +207,14 @@ class BackupScreen(private val mode: String, private val fa: Boolean) : BaseFrag
     private fun prepare() {
         val collector = Collector(host, chats.toList(), types.toSet(), ::active) { update?.invoke(it) }
         val size = ChatBackupSpace()
-        work(tr("Checking space", "بررسی فضا"), { progress ->
+        work(tr("Checking space", "بررسی فضا", "Проверка места", "Перевірка місця"), { progress ->
             update = progress
             size.verify(encrypt, app.cacheDir.usableSpace)
             ChatBackupFile.write(size, host.owner, ::active) { collector.collect(this) }
             size.verify(encrypt, app.cacheDir.usableSpace)
         }) {
             password(encrypt, true) { key ->
-                work(tr("Backing up", "ساخت بکاپ"), { progress ->
+                work(tr("Backing up", "ساخت بکاپ", "Создание копии", "Створення копії"), { progress ->
                     update = progress
                     try {
                         active()
@@ -227,7 +233,7 @@ class BackupScreen(private val mode: String, private val fa: Boolean) : BaseFrag
                     } finally { key.fill('\u0000') }
                 }) { file ->
                     staged = file
-                    if (collector.missing > 0) notice(tr("Missing attachments", "پیوست‌های در دسترس نبودند") + " · ${collector.missing}")
+                    if (collector.missing > 0) notice(tr("Missing attachments", "پیوست‌های در دسترس نبودند", "Нет вложений", "Відсутні вкладення") + " · ${collector.missing}")
                     pick(EXPORT)
                 }
             }
@@ -246,12 +252,12 @@ class BackupScreen(private val mode: String, private val fa: Boolean) : BaseFrag
             isSaveEnabled = false
             box.addView(this)
         }
-        val first = if (required) field(tr("Password", "گذرواژه")) else null
-        val second = if (required && creating) field(tr("Repeat password", "تکرار گذرواژه")) else null
+        val first = if (required) field(tr("Password", "گذرواژه", "Пароль", "Пароль")) else null
+        val second = if (required && creating) field(tr("Repeat password", "تکرار گذرواژه", "Повторите пароль", "Повторіть пароль")) else null
         val message = when {
-            !creating -> tr("Restore unencrypted into private local storage?", "بازیابی بدون رمز در فضای خصوصی برنامه؟")
-            required -> tr("Android 8+ required. Lost passwords cannot be recovered.", "نیازمند اندروید ۸ به بالا. رمز فراموش‌شده قابل بازیابی نیست.")
-            else -> tr("Anyone with the file can read it. Continue?", "هر کس به فایل دسترسی داشته باشد می‌تواند آن را بخواند. ادامه می‌دهید؟")
+            !creating -> tr("Restore unencrypted into private local storage?", "بازیابی بدون رمز در فضای خصوصی برنامه؟", "Восстановить без шифрования в закрытое хранилище приложения?", "Відновити без шифрування в приватне сховище застосунку?")
+            required -> tr("Android 8+ required. Lost passwords cannot be recovered.", "نیازمند اندروید ۸ به بالا. رمز فراموش‌شده قابل بازیابی نیست.", "Требуется Android 8+. Забытый пароль восстановить нельзя.", "Потрібен Android 8+. Забутий пароль відновити неможливо.")
+            else -> tr("Anyone with the file can read it. Continue?", "هر کس به فایل دسترسی داشته باشد می‌تواند آن را بخواند. ادامه می‌دهید؟", "Любой, у кого есть файл, сможет его прочитать. Продолжить?", "Кожен, хто має файл, зможе його прочитати. Продовжити?")
         }
         val prompt = AlertDialog.Builder(getParentActivity() ?: ctx).setMessage(message).setView(box)
             .setNegativeButton(android.R.string.cancel, null).setPositiveButton(android.R.string.ok, null).create()
@@ -268,7 +274,7 @@ class BackupScreen(private val mode: String, private val fa: Boolean) : BaseFrag
                 repeat.fill('\u0000')
                 if (required && (key.isEmpty() || !matches)) {
                     key.fill('\u0000')
-                    notice(tr("Enter matching passwords (8+ characters for export)", "رمزها باید یکسان و برای بکاپ حداقل ۸ نویسه باشند"))
+                    notice(tr("Enter matching passwords (8+ characters for export)", "رمزها باید یکسان و برای بکاپ حداقل ۸ نویسه باشند", "Введите одинаковые пароли (от 8 символов для экспорта)", "Введіть однакові паролі (від 8 символів для експорту)"))
                 } else { prompt.dismiss(); go(key) }
             }
         }
@@ -303,7 +309,7 @@ class BackupScreen(private val mode: String, private val fa: Boolean) : BaseFrag
             return
         }
         if (requestCode == IMPORT) inspect(uri)
-        else if (file != null) work(tr("Saving", "ذخیره"), { progress ->
+        else if (file != null) work(tr("Saving", "ذخیره", "Сохранение", "Збереження"), { progress ->
             try {
                 synchronized(this) { active(); publishing = true }
                 progress("…")
@@ -313,17 +319,17 @@ class BackupScreen(private val mode: String, private val fa: Boolean) : BaseFrag
                     }
                 }
             } finally { if (requestCode == EXPORT) file.delete() }
-        }) { notice(tr("Saved", "ذخیره شد")) }
+        }) { notice(tr("Saved", "ذخیره شد", "Сохранено", "Збережено")) }
     }
 
     private fun inspect(uri: Uri) {
         fun input() = checkNotNull(app.contentResolver.openInputStream(uri)).buffered()
-        work(tr("Checking backup", "بررسی بکاپ"), {
+        work(tr("Checking backup", "بررسی بکاپ", "Проверка копии", "Перевірка копії"), {
             active()
             input().use { ChatBackupFile.needsPassword(it, host.owner) }
         }) { encrypted ->
             password(encrypted, false) { key ->
-                work(tr("Importing", "وارد کردن بکاپ"), { progress ->
+                work(tr("Importing", "وارد کردن بکاپ", "Импорт", "Імпорт"), { progress ->
                     try {
                         active()
                         input().use { raw ->
@@ -335,38 +341,59 @@ class BackupScreen(private val mode: String, private val fa: Boolean) : BaseFrag
                             } finally { cipher?.clear() }
                         }
                     } finally { key.fill('\u0000') }
-                }) { notice(tr("Imported", "وارد شد")); snapshots() }
+                }) { notice(tr("Imported", "وارد شد", "Импортировано", "Імпортовано")); snapshots() }
             }
         }
     }
 
     private fun snapshots() {
         panel.removeAllViews()
-        button(tr("Back", "بازگشت")) { home() }
+        button(tr("Back", "بازگشت", "Назад", "Назад")) { home() }
         listSnapshots()
     }
 
     private fun listSnapshots() {
         runCatching {
             host.active()
-            label(tr("Local archive", "آرشیو محلی"))
-            for (file in library.snapshots(host.owner)) {
+            label(tr("Local archive", "آرشیو محلی", "Локальный архив", "Локальний архів"))
+            val files = library.snapshots(host.owner)
+            if (files.isNotEmpty()) button(tr("Delete all local copies", "حذف همهٔ نسخه‌های محلی", "Удалить все локальные копии", "Видалити всі локальні копії")) { confirmDelete(files, true) }
+            for (file in files) {
                 button(Date(file.lastModified()).toString() + " · " + file.name.take(8)) { page(file) }
             }
-        }.onFailure { label(tr("Account unavailable", "حساب در دسترس نیست")) }
+        }.onFailure { label(tr("Account unavailable", "حساب در دسترس نیست", "Аккаунт недоступен", "Обліковий запис недоступний")) }
+    }
+
+    private fun confirmDelete(files: List<File>, all: Boolean) {
+        val message = if (all) tr("Delete all imported copies for this account?", "همهٔ نسخه‌های واردشدهٔ این حساب حذف شوند؟", "Удалить все импортированные копии этого аккаунта?", "Видалити всі імпортовані копії цього облікового запису?")
+            else tr("Delete this imported copy?", "این نسخهٔ واردشده حذف شود؟", "Удалить эту импортированную копию?", "Видалити цю імпортовану копію?")
+        val detail = if (all) files.size.toString() else files.single().name.take(8)
+        dialog = AlertDialog.Builder(getParentActivity() ?: ctx)
+            .setMessage("$message ($detail)\n" + tr("This cannot be undone. Original backup files are unaffected.", "این کار برگشت‌پذیر نیست. فایل‌های اصلی بکاپ باقی می‌مانند.", "Действие необратимо. Исходные файлы резервных копий сохранятся.", "Дію неможливо скасувати. Початкові файли резервних копій залишаться."))
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(tr("Delete", "حذف", "Удалить", "Видалити")) { _, _ ->
+                safe {
+                    work(tr("Deleting", "در حال حذف", "Удаление", "Видалення"), { progress ->
+                        synchronized(this@BackupScreen) { active(); publishing = true }
+                        progress(detail)
+                        library.delete(host.owner, files, ::active)
+                    }) { snapshots() }
+                }
+            }.show()
     }
 
     private fun page(folder: File, chat: Long? = null, query: String = "", offset: Int = 0) {
-        work(tr("Loading", "بارگذاری"), {
+        work(tr("Loading", "بارگذاری", "Загрузка", "Завантаження"), {
             active()
             library.page(folder, chat, query, offset)
         }) { rows ->
             panel.removeAllViews()
-            button(tr("Back", "بازگشت")) { if (chat == null) snapshots() else page(folder) }
+            button(tr("Back", "بازگشت", "Назад", "Назад")) { if (chat == null) snapshots() else page(folder) }
+            if (chat == null) button(tr("Delete this local copy", "حذف این نسخهٔ محلی", "Удалить эту локальную копию", "Видалити цю локальну копію")) { confirmDelete(listOf(folder), false) }
             val search = EditText(ctx).apply { setText(query); setSingleLine(true); panel.addView(this) }
-            button(tr("Search", "جستجو")) { page(folder, chat, search.text.toString()) }
+            button(tr("Search", "جستجو", "Поиск", "Пошук")) { page(folder, chat, search.text.toString()) }
             if (offset > 0) button("‹") { page(folder, chat, query, offset - 50) }
-            val kinds = tr("Current|Deleted|Revision", "فعلی|حذف‌شده|ویرایش").split('|')
+            val kinds = tr("Current|Deleted|Revision", "فعلی|حذف‌شده|ویرایش", "Текущее|Удалённое|Редакция", "Поточне|Видалене|Редакція").split('|')
             for (row in rows.take(50)) {
                 if (chat == null) button(row.title) { page(folder, row.id) }
                 else {

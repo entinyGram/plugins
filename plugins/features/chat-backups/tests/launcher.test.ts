@@ -32,3 +32,33 @@ for (const sdk of [NaN, 25.5, 23, 25, 26, 28, 33, 37]) {
     expect(errors.length).toBe(unsupported ? 3 : 0)
   })
 }
+
+for (const [locale, title] of [
+  ['ru_RU', 'Резервные копии чатов'],
+  ['uk-UA', 'Резервні копії чатів'],
+  ['fa', 'بکاپ چت‌ها'],
+  ['en', 'Chat backups'],
+] as const) {
+  test(`launcher locale ${locale}`, () => {
+    const opened: string[] = []
+    const inu = {
+      registerSettings(page: any) {
+        expect(page.title).toBe(title)
+        page.items()[2].onClick()
+      },
+      ui: {
+        settingsPage: (x: unknown) => x, button: (x: unknown) => x, separator: () => null,
+        openPage: (x: any) => opened.push(x.lang),
+      },
+      jvm: {
+        cls(name: string) {
+          if (name === 'eg.backup.BackupScreen') return class { constructor(public mode: string, public lang: string) {} }
+          return { getStaticField: () => 35, callStatic: () => ({ call: () => ({ getField: () => locale }) }) }
+        },
+        loadDex() {},
+      },
+    }
+    runInNewContext(source, { inu, atob })
+    expect(opened).toEqual([locale.slice(0, 2)])
+  })
+}

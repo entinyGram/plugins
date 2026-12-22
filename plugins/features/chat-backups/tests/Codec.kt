@@ -104,6 +104,18 @@ fun main(){
  check(library.page(snapshot,-123L,"v2",0).size==2)
  check(library.page(snapshot,-123L,"v1",0).single().file!!.length()==201000L)
  check(snapshot.parentFile.listFiles()!!.size==1)
+ val other=File(snapshot.parentFile,"a".repeat(64)).apply{mkdirs()}
+ val foreign=File(snapshot.parentFile.parentFile,"43/"+"b".repeat(64)).apply{mkdirs()}
+ val pending=File(snapshot.parentFile,".part-test").apply{mkdirs()}
+ reject{library.delete(42,listOf(snapshot,foreign),{})}
+ reject{library.delete(42,listOf(snapshot),{error("account changed")})}
+ check(snapshot.exists() && foreign.exists())
+ library.delete(42,listOf(snapshot),{})
+ check(!snapshot.exists() && other.exists())
+ val both=listOf(other,File(snapshot.parentFile,"c".repeat(64)).apply{mkdirs()})
+ library.delete(42,both,{})
+ check(library.snapshots(42).isEmpty() && foreign.exists() && pending.exists() && file.exists())
+ println("PASS account-scoped deletion, single and bulk")
  println("PASS SQLite snapshot, dedup, search, attachments, pagination, rollback and isolation")
  Build.VERSION.SDK_INT=25;reject{read(b,pw)};read(plain,"")
  println("PASS 2 chats / 2006 rows / same-time revisions / files / text / wrong password / account / corruption / cancellation / SDK 25")

@@ -94,7 +94,7 @@ internal class Collector(
         var name = ""
         var download = 0L
         if (row.kind == Kind.CURRENT) {
-            name = (export.call("entryName", kind, count, message, HashSet<String>()) as String).substringAfterLast('/')
+            name = (export.call("entryName", kind, count, message) as String).substringAfterLast('/')
             val item = type(INU + "helpers.chat.export.ExportItem").constructors.single().newInstance(message, kind, name)
             fun cached() = export.call("existingFile", loader, item) as File?
             file = cached()
