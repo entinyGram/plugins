@@ -13,7 +13,7 @@ public final class Tunnel implements Closeable {
     private final int port;
     private final String identity;
     private final int buffer, preference;
-    private final boolean splitHello;
+    private final TlsProfile tls;
     private ServerSocket shared;
     public final java.util.concurrent.atomic.AtomicLong received = new java.util.concurrent.atomic.AtomicLong();
     public volatile String error = "";
@@ -29,8 +29,14 @@ public final class Tunnel implements Closeable {
 
     Tunnel(String host, int port, String identity, String user, String pass, int buffer,
            int preference, boolean splitHello) throws IOException {
+        this(host, port, identity, user, pass, buffer, preference,
+            new TlsProfile(splitHello ? TlsProfile.LEGACY : TlsProfile.DEFAULT));
+    }
+
+    Tunnel(String host, int port, String identity, String user, String pass, int buffer,
+           int preference, TlsProfile tls) throws IOException {
         this.preference = preference;
-        this.splitHello = splitHello;
+        this.tls = tls;
         this.host = host;
         this.port = port;
         this.identity = identity.isEmpty() ? host : identity;
@@ -104,7 +110,7 @@ public final class Tunnel implements Closeable {
             Socket raw = connected = Dialer.connect(Dialer.order(InetAddress.getAllByName(remote), preference),
                 remotePort, live, client);
             if (listener.isClosed() || client.isClosed()) return;
-            transport = splitHello ? bridge(raw) : raw;
+            transport = tls.mask != null ? bridge(raw) : raw;
             transport.setSoTimeout(10000);
             Socket upstream = secure(transport, automatic ? remote : identity, remotePort);
             OutputStream send = upstream.getOutputStream();
@@ -173,7 +179,7 @@ public final class Tunnel implements Closeable {
                         peer.setSoTimeout(10000);
                         InputStream in = peer.getInputStream();
                         OutputStream out = raw.getOutputStream();
-                        HelloRecords.first(in,out);
+                        tls.mask.write(in,out);
                         peer.setSoTimeout(0);
                         pump(in,out,false);
                     } catch (IOException ignored) {}
@@ -198,6 +204,7 @@ public final class Tunnel implements Closeable {
     private SSLSocket secure(Socket raw, String identity, int port) throws IOException {
         SSLSocketFactory factory = (SSLSocketFactory) SSLSocketFactory.getDefault();
         SSLSocket s = (SSLSocket) factory.createSocket(raw, identity, port, true);
+        tls.apply(s);
         SSLParameters params = s.getSSLParameters();
         params.setEndpointIdentificationAlgorithm("HTTPS");
         if (!identity.matches("[0-9.]+") && !identity.contains(":"))

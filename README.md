@@ -22,7 +22,7 @@ every plugin is a standalone `.inu.js` bundle with its own settings page under `
 | :--- | :--- | :---: | :---: | :--- |
 | [text animation](plugins/features/text-animation/) | `entinygram.text-animation` | `1.2.0` | deprecated | animated typing and deleting in the message input |
 | [2gis](plugins/features/2gis/) | `entinygram.2gis` | `1.2.0` | active | 2gis map tiles and location previews, needs an api key |
-| [entinyGram Tunnel](plugins/features/entinygram-tunnel/) | `entinygram.tunnel` | `0.3.0` | active | automatic Telegram WebSocket or TLS CONNECT gateway for Telegram with verified probes and LAN sharing |
+| [entinyGram Tunnel](plugins/features/entinygram-tunnel/) | `entinygram.tunnel` | `0.4.0` | active | automatic Telegram WebSocket or TLS CONNECT gateway for Telegram with verified probes and LAN sharing |
 | [calendar systems](plugins/features/calendar-systems/) | `entinygram.calendar-systems` | `1.2.0` | active | hijri, persian, indian and other calendars for dates |
 | [doc viewer](plugins/features/doc-viewer/) | `entinygram.doc-viewer` | `1.2.1` | active | in-app viewer for pdf, docx, xlsx, text, code, images, archives |
 | [call avatar](plugins/features/call-avatar/) | `entinygram.call-avatar` | `1.2.0` | active | full-screen caller photo in voice calls |

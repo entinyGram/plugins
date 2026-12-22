@@ -5,7 +5,7 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 compiler=(javac --release 8)
 if [[ -n "${ECJ_JAR:-}" ]]; then compiler=(java -jar "$ECJ_JAR" -1.8 -proc:none); fi
-"${compiler[@]}" -d "$out" native/Dialer.java native/HelloRecords.java native/TelegramWs.java native/Tunnel.java native/RouteLease.java test/*.java
+"${compiler[@]}" -d "$out" native/TlsProfile.java native/Dialer.java native/HelloRecords.java native/TelegramWs.java native/Tunnel.java native/RouteLease.java test/*.java
 java -cp "$out" eg.tunnel.TunnelTest
 java -cp "$out" eg.tunnel.DialerTest
 java -cp "$out" eg.tunnel.TelegramWsTest
