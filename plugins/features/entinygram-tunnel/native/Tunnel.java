@@ -7,13 +7,15 @@ import java.util.*;
 import java.util.concurrent.*;
 import javax.net.ssl.*;
 
-// Telegram speaks SOCKS5. Only accept authenticated CONNECTs to numeric addresses.
+// SOCKS5 CONNECT and an optional, separately authenticated loopback UDP association.
 public final class Tunnel implements Closeable {
     private final String host, auth;
     private final int port;
     private final String identity;
-    private final int buffer;
+    private final int buffer, preference;
+    private final TlsProfile tls;
     private ServerSocket shared;
+    private volatile UdpRelay udp;
     public final java.util.concurrent.atomic.AtomicLong received = new java.util.concurrent.atomic.AtomicLong();
     public volatile String error = "";
     private final String shareToken = UUID.randomUUID().toString();
@@ -23,6 +25,19 @@ public final class Tunnel implements Closeable {
     public final String token = UUID.randomUUID().toString();
 
     public Tunnel(String host, int port, String identity, String user, String pass, int buffer) throws IOException {
+        this(host, port, identity, user, pass, buffer, 0, false);
+    }
+
+    Tunnel(String host, int port, String identity, String user, String pass, int buffer,
+           int preference, boolean splitHello) throws IOException {
+        this(host, port, identity, user, pass, buffer, preference,
+            new TlsProfile(splitHello ? TlsProfile.LEGACY : TlsProfile.DEFAULT));
+    }
+
+    Tunnel(String host, int port, String identity, String user, String pass, int buffer,
+           int preference, TlsProfile tls) throws IOException {
+        this.preference = preference;
+        this.tls = tls;
         this.host = host;
         this.port = port;
         this.identity = identity.isEmpty() ? host : identity;
@@ -34,6 +49,17 @@ public final class Tunnel implements Closeable {
     }
 
     public int port() { return listener.getLocalPort(); }
+
+    public synchronized String enableUdp(String ip, int port) throws IOException {
+        if (listener.isClosed() || udp != null) throw new IOException();
+        udp = new UdpRelay(tls.noise,ip,port);
+        return "127.0.0.1:" + port() + "  user tg  password " + udp.token;
+    }
+
+    public synchronized void disableUdp() {
+        if (udp != null) udp.close();
+        udp = null;
+    }
 
     public synchronized String share(String ip) throws IOException {
         if (listener.isClosed() || shared != null || !ip.matches("[0-9.]+")) throw new IOException();
@@ -69,8 +95,7 @@ public final class Tunnel implements Closeable {
     }
 
     private void serve(Socket client, String credential) {
-        Socket raw = new Socket(Proxy.NO_PROXY);
-        live.add(raw);
+        Socket connected = null, transport = null;
         try {
             if (listener.isClosed()) return;
             client.setSoTimeout(10000);
@@ -81,45 +106,135 @@ public final class Tunnel implements Closeable {
             for (int n = in.readUnsignedByte(); n > 0; n--) password |= in.readUnsignedByte() == 2;
             if (!password) return;
             out.write(new byte[]{5, 2});
-            if (in.readUnsignedByte() != 1 || !"tg".equals(field(in)) || !credential.equals(field(in))) return;
+            if (in.readUnsignedByte() != 1 || !"tg".equals(field(in))) return;
+            String passwordValue = field(in);
+            UdpRelay relay = udp;
+            boolean udpOnly = relay != null && token.equals(credential) && relay.token.equals(passwordValue);
+            if (!udpOnly && !credential.equals(passwordValue)) return;
             out.write(new byte[]{1, 0});
-            if (in.readUnsignedByte() != 5 || in.readUnsignedByte() != 1 || in.readUnsignedByte() != 0) return;
+            if (in.readUnsignedByte() != 5) return;
+            int command = in.readUnsignedByte();
+            if (command != (udpOnly ? 3 : 1) || in.readUnsignedByte() != 0) {
+                out.write(new byte[]{5,7,0,1,0,0,0,0,0,0});
+                return;
+            }
             int kind = in.readUnsignedByte();
             if (kind != 1 && kind != 4) return;
             byte[] ip = new byte[kind == 1 ? 4 : 16];
             in.readFully(ip);
+            if (udpOnly) {
+                try { relay.associate(client,ip,in.readUnsignedShort(),pool); }
+                catch (IOException | RejectedExecutionException ignored) {}
+                return;
+            }
             String address = InetAddress.getByAddress(ip).getHostAddress();
             String target = (kind == 4 ? "[" + address + "]" : address) + ":" + in.readUnsignedShort();
-            raw.connect(new InetSocketAddress(host, port), 10000);
-            raw.setSoTimeout(10000);
-            Socket upstream = secure(raw);
+            boolean automatic = host.isEmpty();
+            URI endpoint = automatic ? TelegramWs.endpoint(ip) : null;
+            String remote = automatic ? endpoint.getHost() : host;
+            int remotePort = automatic ? 443 : port;
+            Socket raw = connected = Dialer.connect(Dialer.order(InetAddress.getAllByName(remote), preference),
+                remotePort, live, client);
+            if (listener.isClosed() || client.isClosed()) return;
+            transport = (tls.mask != null || tls.merge != null) ? bridge(raw) : raw;
+            transport.setSoTimeout(10000);
+            Socket upstream = secure(transport, automatic ? remote : identity, remotePort);
             OutputStream send = upstream.getOutputStream();
-            send.write(("CONNECT " + target + " HTTP/1.1\r\nHost: " + target + "\r\n" + auth + "\r\n")
-                .getBytes(StandardCharsets.US_ASCII));
-            send.flush();
             InputStream receive = upstream.getInputStream();
-            readResponse(receive);
+            TelegramWs ws = automatic ? new TelegramWs(send) : null;
+            if (automatic) {
+                ws.upgrade(receive, endpoint);
+            } else {
+                send.write(("CONNECT " + target + " HTTP/1.1\r\nHost: " + target + "\r\n" + auth + "\r\n")
+                    .getBytes(StandardCharsets.US_ASCII));
+                send.flush();
+                readResponse(receive);
+            }
             client.setSoTimeout(0);
             upstream.setSoTimeout(0);
             out.write(new byte[]{5,0,0,1,0,0,0,0,0,0});
             pool.execute(() -> {
-                try { pump(in, send, false); } catch (IOException ignored) {}
+                try {
+                    if (automatic) ws.upload(in, buffer);
+                    else pump(in, send, false);
+                } catch (IOException ignored) {}
                 finally { closeSocket(raw); }
             });
-            pump(receive, out, true);
+            if (automatic) ws.download(receive, out, buffer, received);
+            else pump(receive, out, true);
+        } catch (UnknownHostException e) {
+            error = host.isEmpty() ? "Cannot resolve Telegram WebSocket host" : "Cannot resolve gateway host";
+        } catch (SocketTimeoutException e) {
+            error = host.isEmpty() ? "Telegram WebSocket timed out" : "Gateway timed out";
+        } catch (NoRouteToHostException e) {
+            error = "Network unreachable";
         } catch (SSLException e) {
             error = "TLS handshake or certificate";
         } catch (IOException | RejectedExecutionException e) {
-            if (!listener.isClosed()) error = "CONNECT failed".equals(e.getMessage()) ? "Gateway refused CONNECT" : "Network or socket";
+            if (!listener.isClosed()) {
+                String reason = e.getMessage();
+                if ("Unknown Telegram DC".equals(reason) || "WebSocket rejected".equals(reason)) error = reason;
+                else if (host.isEmpty()) error = "Telegram WebSocket unavailable";
+                else error = "CONNECT failed".equals(reason) ? "Gateway refused CONNECT" : "Network or socket";
+            }
         } finally {
             closeSocket(client);
-            closeSocket(raw);
+            if (transport != null && transport != connected) closeSocket(transport);
+            if (connected != null) closeSocket(connected);
         }
     }
 
-    private SSLSocket secure(Socket raw) throws IOException {
+    // Android TLS providers may write directly to the descriptor. A private
+    // socket pair lets us reframe the first record without changing providers.
+    private Socket bridge(Socket raw) throws IOException {
+        InetAddress loop = InetAddress.getByName("127.0.0.1");
+        Socket local = new Socket(Proxy.NO_PROXY);
+        try (ServerSocket bind = new ServerSocket(0, 1, loop)) {
+            bind.setSoTimeout(2000);
+            local.connect(bind.getLocalSocketAddress(),2000);
+            local.setTcpNoDelay(true);
+            Socket peer = bind.accept();
+            live.add(peer);
+            live.add(local);
+            try {
+                if (!peer.getRemoteSocketAddress().equals(local.getLocalSocketAddress()) ||
+                        raw.isClosed() || listener.isClosed()) throw new SocketException("Local pair closed");
+                peer.setTcpNoDelay(true);
+                pool.execute(() -> {
+                    try {
+                        peer.setSoTimeout(10000);
+                        InputStream in = peer.getInputStream();
+                        OutputStream out = raw.getOutputStream();
+                        Merge.Writer writer = tls.merge == null ? null : tls.merge.new Writer(out);
+                        if (tls.mask != null) tls.mask.write(in,writer == null ? out : writer);
+                        if (writer != null) writer.relay(peer,in,buffer);
+                        else {
+                            peer.setSoTimeout(0);
+                            pump(in,out,false);
+                        }
+                    } catch (IOException ignored) {}
+                    finally { closeSocket(peer); closeSocket(raw); }
+                });
+                pool.execute(() -> {
+                    try { pump(raw.getInputStream(),peer.getOutputStream(),false); }
+                    catch (IOException ignored) {}
+                    finally { closeSocket(peer); closeSocket(raw); }
+                });
+                return local;
+            } catch (IOException | RuntimeException e) {
+                closeSocket(peer);
+                throw e;
+            }
+        } catch (IOException | RuntimeException e) {
+            closeSocket(local);
+            throw e;
+        }
+    }
+
+    private SSLSocket secure(Socket raw, String identity, int port) throws IOException {
         SSLSocketFactory factory = (SSLSocketFactory) SSLSocketFactory.getDefault();
         SSLSocket s = (SSLSocket) factory.createSocket(raw, identity, port, true);
+        tls.apply(s);
         SSLParameters params = s.getSSLParameters();
         params.setEndpointIdentificationAlgorithm("HTTPS");
         if (!identity.matches("[0-9.]+") && !identity.contains(":"))
@@ -130,6 +245,11 @@ public final class Tunnel implements Closeable {
     }
 
     static void readResponse(InputStream in) throws IOException {
+        if (!headers(in).split("\r\n")[0].matches("HTTP/1[.]([01]) 2[0-9]{2}( .*)?"))
+            throw new IOException("CONNECT failed");
+    }
+
+    static String headers(InputStream in) throws IOException {
         StringBuilder head = new StringBuilder();
         int tail = 0;
         for (int n = 0; n < 16384; n++) {
@@ -137,10 +257,7 @@ public final class Tunnel implements Closeable {
             if (b < 0) break;
             head.append((char)b);
             tail = (tail << 8) | b;
-            if (tail == 0x0d0a0d0a) {
-                if (head.substring(0, head.indexOf("\r\n")).matches("HTTP/1[.]([01]) 2[0-9]{2}( .*)?")) return;
-                break;
-            }
+            if (tail == 0x0d0a0d0a) return head.toString();
         }
         throw new IOException("CONNECT failed");
     }
@@ -163,6 +280,7 @@ public final class Tunnel implements Closeable {
     }
 
     public synchronized void close() {
+        disableUdp();
         if (shared != null) try { shared.close(); } catch (IOException ignored) {}
         try { listener.close(); } catch (IOException ignored) {}
         for (Socket s : live) closeSocket(s);

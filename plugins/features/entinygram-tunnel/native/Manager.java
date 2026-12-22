@@ -4,7 +4,8 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.*;
 import org.json.JSONObject;
-import java.io.*;
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.SSLSocketFactory;
 
 import java.lang.reflect.*;
 import java.util.concurrent.*;
@@ -38,22 +39,49 @@ public final class Manager {
     }
     public synchronized String error() { return lastError; }
 
+    public String choices() throws Exception {
+        try (SSLSocket s = (SSLSocket) SSLSocketFactory.getDefault().createSocket()) {
+            return TlsProfile.available(s);
+        }
+    }
+
+    public String validate(String encoded) {
+        try (SSLSocket s = (SSLSocket) SSLSocketFactory.getDefault().createSocket()) {
+            new TlsProfile(encoded).apply(s);
+            return "";
+        } catch (Exception e) { return "Unsupported TLS version, cipher suite or finalMask"; }
+    }
+
+    private boolean testing;
+    public synchronized boolean testing() { return testing; }
+
     public synchronized boolean start(String host, int port, String name, String user, String password,
-                                   int profile) throws Exception {
+                                   int profile, int preference, String encoded, boolean testOnly) throws Exception {
         if (closed || current != null) throw new IllegalStateException();
         interval = new int[]{90, 45, 20}[profile];
         if (!lease.acquire()) return false;
         try {
-            current = new Tunnel(host, port, name, user, password, new int[]{8192,16384,32768}[profile]);
+            current = new Tunnel(host, port, name, user, password, new int[]{8192,16384,32768}[profile], preference, new TlsProfile(encoded));
+            testing = testOnly;
             lastError = "";
-            reconnect();
+            if (testing) schedule(0); else reconnect();
             return true;
         } catch (Exception e) {
             if (current != null) current.close();
             current = null;
+            testing = false;
             lease.release();
             throw e;
         }
+    }
+
+    public synchronized String enableUdp(String ip, int port) throws Exception {
+        if (testing || current == null || closed) throw new IllegalStateException();
+        return current.enableUdp(ip,port);
+    }
+
+    public synchronized void disableUdp() {
+        if (current != null) current.disableUdp();
     }
 
     public synchronized String share(String ip) throws Exception {
@@ -83,7 +111,7 @@ public final class Manager {
     }
 
     public synchronized void reconnect() {
-        if (closed || current == null) return;
+        if (closed || current == null || (testing && task != null)) return;
         if (task != null) task.cancel(true);
         if (applied) current.disconnectClients();
         failures = 0;
@@ -109,6 +137,15 @@ public final class Manager {
             catch (Exception unsupported) { reason = "Telegram probe unavailable"; }
             synchronized (this) {
                 if (id != generation) return;
+                if (testing) {
+                    lastError = ms >= 0 ? "" : (t.error.isEmpty() ? reason : t.error);
+                    current = null;
+                    t.close();
+                    lease.release();
+                    testing = false;
+                    status(ms >= 0 ? "Test passed " + ms + " ms" : "Test failed");
+                    return;
+                }
                 if (ms >= 0) {
                     try {
                         if (!applied || failures > 0) {
@@ -118,6 +155,7 @@ public final class Manager {
                                 apply.invoke(null, i, "127.0.0.1", t.port(), "tg", t.token, "");
                         }
                         failures = 0;
+                        lastError = "";
                         status("Verified " + ms + " ms");
                         schedule(interval);
                         return;
@@ -185,6 +223,8 @@ public final class Manager {
         if (task != null) task.cancel(true);
         if (current != null) current.close();
         current = null;
+        testing = false;
+        lastError = "";
         status("Off");
         if (applied) {
             try { reset(); applied = false; }
