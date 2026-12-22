@@ -90,34 +90,51 @@ public final class Tunnel implements Closeable {
             in.readFully(ip);
             String address = InetAddress.getByAddress(ip).getHostAddress();
             String target = (kind == 4 ? "[" + address + "]" : address) + ":" + in.readUnsignedShort();
-            raw.connect(new InetSocketAddress(host, port), 10000);
+            boolean automatic = host.isEmpty();
+            String remote = automatic ? TelegramWs.endpoint(ip) : host;
+            int remotePort = automatic ? 443 : port;
+            raw.connect(new InetSocketAddress(remote, remotePort), 10000);
             raw.setSoTimeout(10000);
-            Socket upstream = secure(raw);
+            Socket upstream = secure(raw, automatic ? remote : identity, remotePort);
             OutputStream send = upstream.getOutputStream();
-            send.write(("CONNECT " + target + " HTTP/1.1\r\nHost: " + target + "\r\n" + auth + "\r\n")
-                .getBytes(StandardCharsets.US_ASCII));
-            send.flush();
             InputStream receive = upstream.getInputStream();
-            readResponse(receive);
+            TelegramWs ws = automatic ? new TelegramWs(send) : null;
+            if (automatic) {
+                ws.upgrade(receive, remote);
+            } else {
+                send.write(("CONNECT " + target + " HTTP/1.1\r\nHost: " + target + "\r\n" + auth + "\r\n")
+                    .getBytes(StandardCharsets.US_ASCII));
+                send.flush();
+                readResponse(receive);
+            }
             client.setSoTimeout(0);
             upstream.setSoTimeout(0);
             out.write(new byte[]{5,0,0,1,0,0,0,0,0,0});
             pool.execute(() -> {
-                try { pump(in, send, false); } catch (IOException ignored) {}
+                try {
+                    if (automatic) ws.upload(in, buffer);
+                    else pump(in, send, false);
+                } catch (IOException ignored) {}
                 finally { closeSocket(raw); }
             });
-            pump(receive, out, true);
+            if (automatic) ws.download(receive, out, buffer, received);
+            else pump(receive, out, true);
         } catch (SSLException e) {
             error = "TLS handshake or certificate";
         } catch (IOException | RejectedExecutionException e) {
-            if (!listener.isClosed()) error = "CONNECT failed".equals(e.getMessage()) ? "Gateway refused CONNECT" : "Network or socket";
+            if (!listener.isClosed()) {
+                String reason = e.getMessage();
+                if ("Unknown Telegram DC".equals(reason) || "WebSocket rejected".equals(reason)) error = reason;
+                else if (host.isEmpty()) error = "Telegram WebSocket unavailable";
+                else error = "CONNECT failed".equals(reason) ? "Gateway refused CONNECT" : "Network or socket";
+            }
         } finally {
             closeSocket(client);
             closeSocket(raw);
         }
     }
 
-    private SSLSocket secure(Socket raw) throws IOException {
+    private SSLSocket secure(Socket raw, String identity, int port) throws IOException {
         SSLSocketFactory factory = (SSLSocketFactory) SSLSocketFactory.getDefault();
         SSLSocket s = (SSLSocket) factory.createSocket(raw, identity, port, true);
         SSLParameters params = s.getSSLParameters();
@@ -130,6 +147,11 @@ public final class Tunnel implements Closeable {
     }
 
     static void readResponse(InputStream in) throws IOException {
+        if (!headers(in).split("\r\n")[0].matches("HTTP/1[.]([01]) 2[0-9]{2}( .*)?"))
+            throw new IOException("CONNECT failed");
+    }
+
+    static String headers(InputStream in) throws IOException {
         StringBuilder head = new StringBuilder();
         int tail = 0;
         for (int n = 0; n < 16384; n++) {
@@ -137,10 +159,7 @@ public final class Tunnel implements Closeable {
             if (b < 0) break;
             head.append((char)b);
             tail = (tail << 8) | b;
-            if (tail == 0x0d0a0d0a) {
-                if (head.substring(0, head.indexOf("\r\n")).matches("HTTP/1[.]([01]) 2[0-9]{2}( .*)?")) return;
-                break;
-            }
+            if (tail == 0x0d0a0d0a) return head.toString();
         }
         throw new IOException("CONNECT failed");
     }

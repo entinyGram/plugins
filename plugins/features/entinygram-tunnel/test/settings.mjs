@@ -24,7 +24,7 @@ const inu = {
 }
 const source = readFileSync('src/index.ts','utf8').replace(/^import .*$/m, "const encoded = ''")
 new Function('inu','localStorage','setInterval',stripTypeScriptTypes(source))(inu,{
-  getItem() {}, setItem(k,v) { saved = v },
+  getItem() { return '{"host":"","port":443,"sni":"","profile":1,"auto":false}' }, setItem(k,v) { saved = v },
 }, fn => { tick = fn })
 const tap = text => settings.items().find(item => item.text.startsWith(text)).onClick()
 try {
@@ -83,3 +83,40 @@ try {
 } finally { unload() }
 assert.deepEqual(calls.at(-1),['close'])
 console.log('Settings tests passed')
+
+// A fresh install starts without a prompt. Stop survives reload and a
+// subsequent explicit start re-enables startup. Never migrate a manual user.
+const load = async stored => {
+  calls.length = 0
+  preview = 'no prompt'
+  new Function('inu','localStorage','setInterval',stripTypeScriptTypes(source))(inu,{
+    getItem() { return stored }, setItem(k,v) { saved = v },
+  }, fn => { tick = fn })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(preview, 'no prompt')
+}
+await load(null)
+assert.deepEqual(calls[0], ['start','',443,'','','',1])
+assert.equal(settings.items()[0].checked, true)
+assert.equal(JSON.parse(saved).enabled, true)
+await tap('Stop')
+assert.equal(JSON.parse(saved).enabled, false)
+unload()
+await load(saved)
+assert.equal(calls.length, 0)
+await settings.items()[0].onChange(true)
+assert.deepEqual(calls[0], ['start','',443,'','','',1])
+unload()
+await load(saved)
+assert.equal(calls[0][0], 'start')
+await tap('Stop')
+await settings.items().find(x => x.id === 'auto').onChange(false)
+answers.push('trusted.test', '')
+await tap('Connect')
+assert.deepEqual(calls.filter(x => x[0] === 'start').at(-1), ['start','trusted.test',443,'','','',1])
+unload()
+await load('{"host":"old.test","port":443,"profile":1,"sni":""}')
+assert.equal(calls.length, 0)
+assert.equal(settings.items().find(x => x.id === 'auto').checked, false)
+unload()
+console.log('Automatic startup, stop persistence and migration passed')

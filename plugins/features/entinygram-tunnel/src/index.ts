@@ -2,7 +2,12 @@ import encoded from './dex.js'
 
 const ui = inu.ui
 const profiles = ['Economy', 'Balanced', 'Responsive']
-const config = JSON.parse(localStorage.getItem('gateway') || '{"host":"","port":443,"sni":"","profile":1}')
+const stored = localStorage.getItem('gateway')
+const config = JSON.parse(stored || '{"host":"","port":443,"sni":"","profile":1}')
+// Existing installations keep their selected gateway and manual start.
+const fresh = stored == null
+config.auto = config.auto ?? !config.host
+config.enabled = config.enabled ?? fresh
 let manager: JavaObject | undefined
 let loaded = false
 let running = false
@@ -86,11 +91,13 @@ async function configure(importing = false) {
   if (!next) return fail('Enter a hostname or IPv4 address and port 1–65535.')
   if (config.host !== next.host || importing) config.sni = ''
   Object.assign(config, next)
+  config.auto = false
   error = ''
   return true
 }
 
 async function connect() {
+  if (config.auto) return start('', 443, '', '', '')
   if (!config.host && !(await configure())) return
   if (closed) return
   const user = await ui.prompt({ title: 'Gateway user (blank for none)', hint: 'Session only' })
@@ -98,16 +105,22 @@ async function connect() {
   if (user.includes(':')) return fail('Gateway username cannot contain a colon.')
   const pass = user ? await ui.prompt({ title: 'Password (visible during entry)', hint: 'Session only' }) : ''
   if (pass == null || closed) return
-  if (engine().call('start', config.host, config.port, config.sni, user, pass, config.profile) === false) {
+  start(config.host, config.port, config.sni, user, pass)
+}
+
+function start(host: string, port: number, sni: string, user: string, pass: string) {
+  if (engine().call('start', host, port, sni, user, pass, config.profile) === false) {
     fail('Another plugin controls the proxy. Stop it first.')
     return
   }
+  config.enabled = config.auto
   running = true
 }
 
 function stop() {
   lan = ''
   manager?.call('stop')
+  config.enabled = false
   running = false
   status = 'Off'
   error = ''
@@ -121,8 +134,8 @@ const page = ui.settingsPage({
       text: 'Tunnel · ' + status,
       checked: running,
       subtitle: error ? 'Last error: ' + error : running
-        ? 'Last Telegram check shown above. Switch off to restore proxy.'
-        : config.host ? 'Connect all accounts via ' + config.host : 'Set up a trusted HTTPS gateway to connect all accounts.',
+        ? (config.auto ? 'Telegram WebSocket' : config.host) + ' · Switch off to restore proxy.'
+        : config.auto ? 'Telegram WebSocket · no gateway required' : config.host ? 'Connect all accounts via ' + config.host : 'Set up a trusted HTTPS gateway to connect all accounts.',
       onChange: enabled => guarded(() => {
         if (enabled !== running) return enabled ? connect() : stop()
       })(),
@@ -139,15 +152,26 @@ const page = ui.settingsPage({
         await ui.prompt({ title: 'SOCKS5 · session only', value: lan })
       }, 'SOCKS5 credentials and traffic to this phone are not encrypted by the plugin. Stop to revoke.'),
     ] : [
-      button('HTTPS gateway', configure, config.host ? config.host + ':' + config.port : 'Required · hostname or IPv4'),
+      ui.check({
+        id: 'auto',
+        text: 'Automatic Telegram WebSocket',
+        subtitle: 'Connect on plugin load when enabled. Stop to disable startup.',
+        checked: config.auto,
+        onChange: enabled => guarded(() => {
+          config.auto = enabled
+          config.enabled = false
+          error = ''
+        })(),
+      }),
+      button('HTTPS gateway', configure, config.host ? config.host + ':' + config.port : 'Optional · switches to manual mode'),
       button('Import HTTPS gateway', () => configure(true), 'Review clipboard address before saving'),
-      button('Custom SNI and certificate name', async () => {
+      ...(!config.auto ? [button('Custom SNI and certificate name', async () => {
         const name = await ui.prompt({ title: 'TLS name · blank uses gateway', value: config.sni })
         if (name == null) return
         if (name && (!hostname(name) || /^[0-9.]+$/.test(name))) return fail('SNI requires a DNS hostname.')
         config.sni = name
         error = ''
-      }, config.sni || 'Gateway host'),
+      }, config.sni || 'Gateway host')] : []),
       button('Performance · ' + profiles[config.profile], () => {
         config.profile = (config.profile + 1) % profiles.length
       }, 'Check every ' + [90, 45, 20][config.profile] + ' seconds'),
@@ -162,3 +186,5 @@ inu.onUnload(() => {
   clearInterval(clock)
   manager?.call('close')
 })
+
+if (config.auto && config.enabled) void guarded(connect)()
