@@ -1,3 +1,4 @@
+import { decodeJava } from "./decode-java.test-util.js"
 import { expect, mock, test } from 'bun:test'
 
 const files = new Map<string, Uint8Array>()
@@ -33,7 +34,7 @@ mock.module('../jvm.js', () => ({
   FileInputStream: class extends Stream { constructor(file: File) { super(files.get(file.path)!) } },
   JString: class {
     value: string
-    constructor(bytes: Uint8Array, charset: string) { this.value = new TextDecoder(charset).decode(bytes) }
+    constructor(bytes: Uint8Array, charset: string) { this.value = decodeJava(bytes, charset) }
     toString() { return this.value }
     call() { return this.value }
   },
@@ -41,7 +42,7 @@ mock.module('../jvm.js', () => ({
 mock.module('../i18n.js', () => ({ t: (key: string) => key, tf: (key: string) => key }))
 globalThis.inu = { jvm: {
   cls: (name: string) => name === 'java.lang.String' ? class {
-    constructor(bytes: Uint8Array, charset: string) { return new String(new TextDecoder(charset).decode(bytes)) as any }
+    constructor(bytes: Uint8Array, charset: string) { return new String(decodeJava(bytes, charset)) as any }
   } : ({ copyOf: (buffer: Uint8Array, count: number) => buffer.slice(0, count) }),
   routine: (body: Function) => body,
   defineClass: (spec: any) => ({ callStatic: (name: string, ...args: any[]) => spec.staticMethods[name].body(...args) }),
@@ -206,4 +207,34 @@ test('web builders dispatch Markdown, preserve HTML and wrap SVG without XML pro
   expect(svgPage(svg)).not.toContain('<?xml')
   expect(svgPage(svg)).not.toContain('<!DOCTYPE svg>')
   expect(svgPage(svg)).toContain('<svg><text>😀</text></svg>')
+})
+
+test('preview limits do not corrupt preceding Unicode text', () => {
+  const encode = (value: string) => new TextEncoder().encode(value)
+  const prefix = 'سلام'
+  for (const tail of ['é', '€', '😀']) {
+    const bytes = encode(prefix + tail)
+    for (let i = encode(prefix).length + 1; i < bytes.length; i++) {
+      expect(decodeText(bytes.subarray(0, i), null, true)).toEqual([prefix, 'utf-8'])
+    }
+    expect(decodeText(bytes, 'utf-8', true)[0]).toBe(prefix + tail)
+  }
+  expect(decodeText(new Uint8Array([255, 254, 65, 0, 61, 216]), null, true)[0]).toBe('A')
+  expect(decodeText(new Uint8Array([254, 255, 0, 65, 216, 61]), null, true)[0]).toBe('A')
+})
+
+test('page boundaries and long lines preserve the entire document', () => {
+  expect(paginate('abcd\nef', 4)).toEqual(['abcd', '\nef'])
+  const line = 'a'.repeat(PAGE_CHARS * 4)
+  expect(paginate(line).join('')).toBe(line)
+})
+
+test('format detection ignores inherited properties and unrelated PDF substrings', () => {
+  expect(detectFormat('file.tar.gz ', 'text/plain')).toBeNull()
+  expect(detectFormat('file.PDF ', 'application/octet-stream')).toBe('pdf')
+  expect(detectFormat('file.constructor', 'application/pdf')).toBe('pdf')
+  expect(detectFormat('file.__proto__')).toBe('sniff')
+  expect(detectFormat('file.xyz', 'constructor')).toBeNull()
+  expect(detectFormat('file.xyz', 'application/notpdf')).toBeNull()
+  expect(detectFormat('file.xyz', 'application/x-pdf')).toBe('pdf')
 })

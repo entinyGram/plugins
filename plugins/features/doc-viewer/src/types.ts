@@ -203,18 +203,18 @@ export function fileExt(name: string): string {
 }
 
 export function detectFormat(name: string, mime?: string | null): string | null {
-  const low = name.toLowerCase()
+  const low = name.trim().toLowerCase()
   const ml = (mime ?? '').split(';')[0].trim().toLowerCase()
   if (['application/x-tar', 'application/gzip', 'application/x-gzip', 'application/x-bzip2', 'application/x-xz'].includes(ml)) return null
   if (/\.(?:tar(?:\.(?:gz|bz2|xz))?|tgz|tbz2|txz)$/.test(low)) return null
   const ext = fileExt(low)
-  if (EXT_FORMAT[ext]) {
+  if (Object.prototype.hasOwnProperty.call(EXT_FORMAT, ext)) {
     return EXT_FORMAT[ext]
   }
-  if (MIME_FORMAT[ml]) {
+  if (Object.prototype.hasOwnProperty.call(MIME_FORMAT, ml)) {
     return MIME_FORMAT[ml]
   }
-  if (ml.includes('pdf')) {
+  if (ml === 'application/x-pdf' || ml === 'application/acrobat' || ml === 'text/pdf') {
     return 'pdf'
   }
   if (ml.startsWith('image/')) {
@@ -268,4 +268,3 @@ export interface ViewerOptions {
   prettyjson: boolean
   csvTable: boolean
 }
-

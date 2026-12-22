@@ -134,9 +134,31 @@ export function decodeBytes(raw: Uint8Array, charset: string): string {
   return chunks.join('')
 }
 
-export function decodeText(raw: Uint8Array, enc?: string | null): [text: string, used: string] {
+// The preview limit can split a code point. Leave malformed, complete files
+// alone so automatic detection can still fall back to the legacy decoder.
+function completePrefix(raw: Uint8Array, enc?: string | null): Uint8Array {
+  const bom16 = (raw[0] === 0xFF && raw[1] === 0xFE) || (raw[0] === 0xFE && raw[1] === 0xFF)
+  const charset = enc || (bom16 ? 'utf-16' : 'utf-8')
+  if (/^utf-?16(?:le|be)?$/i.test(charset)) {
+    let end = raw.length - raw.length % 2
+    const be = /be$/i.test(charset) || (!/le$/i.test(charset) && raw[0] === 0xFE && raw[1] === 0xFF)
+    const high = raw[end - (be ? 2 : 1)]
+    if (high >= 0xD8 && high <= 0xDB) end -= 2
+    return raw.subarray(0, end)
+  }
+  if (!/^utf-?8$/i.test(charset)) return raw
+  let i = raw.length - 1
+  while (i >= 0 && raw.length - i <= 3 && (raw[i] & 0xC0) === 0x80) i--
+  const lead = raw[i]
+  const width = lead >= 0xC2 && lead <= 0xDF ? 2 : lead >= 0xE0 && lead <= 0xEF ? 3 : lead >= 0xF0 && lead <= 0xF4 ? 4 : 1
+  return raw.length - i < width ? raw.subarray(0, i) : raw
+}
+
+export function decodeText(raw: Uint8Array, enc?: string | null, cut = false): [text: string, used: string] {
   let text = ''
   let used = enc ?? 'utf-8'
+  const original = raw
+  if (cut) raw = completePrefix(raw, enc)
 
   if (enc) {
     try {
@@ -174,7 +196,7 @@ export function decodeText(raw: Uint8Array, enc?: string | null): [text: string,
         used = 'utf-8'
       } catch {
         try {
-          text = decodeBytes(raw, 'windows-1251')
+          text = decodeBytes(original, 'windows-1251')
           used = 'windows-1251'
         } catch {
           text = decodeBytes(raw, 'utf-8')
@@ -203,10 +225,10 @@ export function paginate(text: string, size = PAGE_CHARS): string[] {
   while (i < n) {
     let j = Math.min(n, i + size)
     if (j < n) {
-      const k = text.lastIndexOf('\n', j)
-      if (k > i + (size / 2)) {
-        j = k + 1
-      }
+      // Bound the search to this page even on multi-megabyte single lines.
+      const start = i + Math.floor(size / 2)
+      const k = text.slice(start, j).lastIndexOf('\n')
+      if (k >= 0) j = start + k + 1
     }
     if (j < n && text.charCodeAt(j - 1) >= 0xD800 && text.charCodeAt(j - 1) <= 0xDBFF
         && text.charCodeAt(j) >= 0xDC00 && text.charCodeAt(j) <= 0xDFFF) {
@@ -408,7 +430,7 @@ export function buildTextDoc(
   enc?: string | null,
 ): Doc {
   const { bytes, cut } = readFileBytes(path, MAX_TEXT_BYTES)
-  let [text, used] = decodeText(bytes, enc)
+  let [text, used] = decodeText(bytes, enc, cut)
   let font = 2 // monospace
   let wrap = opts.wrap
 
