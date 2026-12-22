@@ -1,3 +1,15 @@
+import { picture, pictureControls } from './picture'
+import { controls, flagged, track } from './tracker'
+
+let advanced = localStorage.getItem('advanced') === 'true'
+const owners = new Map<number, number>()
+function updateAccounts(accounts: inu.Account[]) {
+  owners.clear()
+  for (const account of accounts) owners.set(account.id, account.userId)
+}
+updateAccounts(inu.accounts())
+inu.onAccountsChanged(updateAccounts)
+
 const cls = inu.jvm.cls
 const Avatar = cls('org.telegram.ui.Components.AvatarDrawable')
 const Receiver = cls('org.telegram.messenger.ImageReceiver')
@@ -18,6 +30,7 @@ const emojiDrawable = (value: string): JavaObject | null => Emoji.callStatic('ge
 
 let showBlocked = localStorage.getItem('blocked') === 'true'
 let showBlockedMe = localStorage.getItem('blocked-me') === 'true'
+track(advanced && showBlockedMe)
 let emoji = localStorage.getItem('emoji') ?? '🤡'
 if (!emojiDrawable(emoji)) emoji = '🤡'
 let style: 'emoji' | 'dot' = localStorage.getItem('style') === 'dot' ? 'dot' : 'emoji'
@@ -35,7 +48,11 @@ function likelyBlockedMe(user: JavaObject): boolean {
 
 function matchUser(account: number, id: number, user?: JavaObject): 'blocked' | 'blocked-me' | null {
   if (id <= 0 || (user && Users.callStatic('isDeleted', user))) return null
-  if (showBlocked && isBlocked(account, id)) return 'blocked'
+  if ((showBlocked || (advanced && showBlockedMe)) && isBlocked(account, id)) return showBlocked ? 'blocked' : null
+  if (advanced && showBlockedMe && user) {
+    const owner = owners.get(account)
+    return owner && flagged(owner, Number(id)) ? 'blocked-me' : null
+  }
   if (showBlockedMe && user && likelyBlockedMe(user)) return 'blocked-me'
   return null
 }
@@ -54,7 +71,7 @@ inu.xposed.hookMethod(draw, {
     const match = matches.call('get', avatar)
     if (!(match === 'blocked' ? showBlocked : match === 'blocked-me' && showBlockedMe)) return
     if (avatar.getField('avatarType') !== 0 || avatar.getField('customIconDrawable') || avatar.getField('drawDeleted')) return
-    const icon = emojiDrawable(emoji)
+    const icon = picture() ?? emojiDrawable(emoji)
     if (!icon) return
 
     const bounds = avatar.call('getBounds')
@@ -120,7 +137,7 @@ inu.xposed.hookMethod(Receiver.getDeclaredMethod(`setForUserOrChat(Lorg/telegram
     const avatar = ctx.args[1]
     if (!receiver || !User.isInstance(user) || !Avatar.isInstance(avatar)) return
     mark(avatar, receiver.getField('currentAccount'), user.getField('id'), user)
-    if (style !== 'emoji' || matches.call('get', avatar) !== 'blocked') return
+    if (style !== 'emoji' || !matches.call('get', avatar)) return
     receiver.call(`setImage(Lorg/telegram/messenger/ImageLocation;Ljava/lang/String;${drawableType}Ljava/lang/String;Ljava/lang/Object;I)V`,
       null, null, avatar, null, ctx.args[2], 0)
     ctx.setReturnValue(null)
@@ -188,8 +205,22 @@ const page = inu.ui.settingsPage({
       checked: showBlockedMe,
       onChange(value) {
         showBlockedMe = value
+        track(advanced && showBlockedMe)
+        page.invalidate()
         localStorage.setItem('blocked-me', String(value))
         syncDotHook()
+      },
+    }),
+    inu.ui.check({
+      id: 'advanced',
+      text: 'Use observation history',
+      subtitle: 'When reverse marking is on, store profile signals and outgoing/read activity locally. No message text. Requires two profile observations.',
+      checked: advanced,
+      onChange(value) {
+        advanced = value
+        localStorage.setItem('advanced', String(value))
+        track(advanced && showBlockedMe)
+        page.invalidate()
       },
     }),
     inu.ui.button({
@@ -226,6 +257,8 @@ const page = inu.ui.settingsPage({
         page.invalidate()
       },
     }),
+    ...(style === 'emoji' ? pictureControls(() => page.invalidate()) : []),
+    ...controls(() => page.invalidate()),
     inu.ui.separator('Reopen chats or profiles to refresh avatars after changing these settings.'),
   ],
 })

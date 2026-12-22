@@ -23,14 +23,15 @@ every plugin is a standalone `.inu.js` bundle with its own settings page under `
 | [text animation](plugins/features/text-animation/) | `entinygram.text-animation` | `1.2.0` | deprecated | animated typing and deleting in the message input |
 | [2gis](plugins/features/2gis/) | `entinygram.2gis` | `1.2.0` | active | 2gis map tiles and location previews, needs an api key |
 | [calendar systems](plugins/features/calendar-systems/) | `entinygram.calendar-systems` | `1.2.0` | active | hijri, persian, indian and other calendars for dates |
-| [doc viewer](plugins/features/doc-viewer/) | `entinygram.doc-viewer` | `1.2.0` | active | in-app viewer for pdf, docx, xlsx, text, code, images, archives |
+| [doc viewer](plugins/features/doc-viewer/) | `entinygram.doc-viewer` | `1.2.1` | active | in-app viewer for pdf, docx, xlsx, text, code, images, archives |
 | [call avatar](plugins/features/call-avatar/) | `entinygram.call-avatar` | `1.2.0` | active | full-screen caller photo in voice calls |
 | [yandex](plugins/features/yandex/) | `entinygram.yandex` | `1.2.0` | active | yandex cloud translate and static map previews |
+| [no via bot](plugins/features/no-via-bot/) | `entinygram.no-via-bot` | `1.0.0` | experimental | hide inline bot attribution locally in chat bubbles |
 | [no vibration](plugins/features/no-vibration/) | `entinygram.no-vibration` | `1.2.0` | deprecated | haptics, vibration and notification vibration, each on its own switch |
 | [registration date](plugins/features/reg-date/) | `entinygram.reg-date` | `1.0.0` | deprecated | estimated account registration date in the profile menu |
 | [custom marks](plugins/features/custom-marks/) | `entinygram.custom-marks` | `1.0.0` | active | your own text for the edited and deleted marks |
 | [colored online dots](plugins/features/presence-dots/) | `entinygram.presence-dots` | `1.0.0` | active | customizable colors for online and exact last-seen statuses |
-| [blocked avatars](plugins/features/blocked-avatars/) | `entinygram.blocked-avatars` | `1.1.0` | active | marks blocked users’ avatars with a chosen emoji or a black dot |
+| [blocked avatars](plugins/features/blocked-avatars/) | `entinygram.blocked-avatars` | `1.2.0` | active | avatar markers and optional local block signals with per-account history |
 | [voice changer](plugins/features/voice-changer/) | `entinygram.voice-changer` | `1.2.0` | active | changes your voice in voice and video messages and calls |
 | [entinyGram TV](plugins/features/entinygram-tv/) | `entinygram.tv` | `1.0.0` | experimental | personal HLS playlists, favorites, track controls and PiP (Android 8+) |
 

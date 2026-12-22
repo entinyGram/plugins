@@ -1,3 +1,9 @@
+## 1.2.1
+
+- Preserve UTF-8 and UTF-16 text when a large preview ends inside a character.
+- Limit newline searches to the current page and keep boundary newlines within the page size.
+- Avoid false format matches for unfamiliar extensions and unrelated MIME types containing pdf.
+
 ## 1.2.0
 
 - no longer needs the entinyGram sdk plugin: nothing to install first, settings are on the plugin's own page
@@ -19,4 +25,3 @@
 - Initial release of Doc Viewer for Inugram / entinyGram.
 - Ported from the Python plugin by Daxo-Developer & @Daxo_OS.
 - In-app viewing for PDF, images, text, code, JSON, CSV, Jupyter Notebooks, Markdown, HTML, SVG, office documents (DOCX, XLSX, PPTX, ODF, RTF, EML), books (EPUB, FB2) and archives (ZIP, TAR).
-
