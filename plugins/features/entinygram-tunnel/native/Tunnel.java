@@ -91,7 +91,8 @@ public final class Tunnel implements Closeable {
             String address = InetAddress.getByAddress(ip).getHostAddress();
             String target = (kind == 4 ? "[" + address + "]" : address) + ":" + in.readUnsignedShort();
             boolean automatic = host.isEmpty();
-            String remote = automatic ? TelegramWs.endpoint(ip) : host;
+            URI endpoint = automatic ? TelegramWs.endpoint(ip) : null;
+            String remote = automatic ? endpoint.getHost() : host;
             int remotePort = automatic ? 443 : port;
             raw.connect(new InetSocketAddress(remote, remotePort), 10000);
             raw.setSoTimeout(10000);
@@ -100,7 +101,7 @@ public final class Tunnel implements Closeable {
             InputStream receive = upstream.getInputStream();
             TelegramWs ws = automatic ? new TelegramWs(send) : null;
             if (automatic) {
-                ws.upgrade(receive, remote);
+                ws.upgrade(receive, endpoint);
             } else {
                 send.write(("CONNECT " + target + " HTTP/1.1\r\nHost: " + target + "\r\n" + auth + "\r\n")
                     .getBytes(StandardCharsets.US_ASCII));
@@ -119,6 +120,12 @@ public final class Tunnel implements Closeable {
             });
             if (automatic) ws.download(receive, out, buffer, received);
             else pump(receive, out, true);
+        } catch (UnknownHostException e) {
+            error = host.isEmpty() ? "Cannot resolve Telegram WebSocket host" : "Cannot resolve gateway host";
+        } catch (SocketTimeoutException e) {
+            error = host.isEmpty() ? "Telegram WebSocket timed out" : "Gateway timed out";
+        } catch (NoRouteToHostException e) {
+            error = "Network unreachable";
         } catch (SSLException e) {
             error = "TLS handshake or certificate";
         } catch (IOException | RejectedExecutionException e) {

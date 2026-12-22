@@ -10,6 +10,8 @@ Existing installations keep their settings. Stop the current session, enable Aut
 
 The engine maps known production DC addresses to `kws1.web.telegram.org` through `kws5.web.telegram.org` on port 443, validates TLS and the binary WebSocket upgrade and relays the client's existing obfuscated MTProto stream unchanged. See [Telegram transports](https://core.telegram.org/mtproto/transports). The network must allow DNS and WebSocket access to Telegram. There is no third-party relay or raw TCP fallback. Unknown addresses including unlisted media/CDN destinations are rejected. If a network blocks Telegram Web or a destination is unsupported, use a trusted manual gateway instead.
 
+Known Android test DC addresses (DC1–3, IPv4 and IPv6) use the separate `/apiws_test` path. Production addresses stay on `/apiws`. The plugin never changes account environments.
+
 ## Manual connection
 
 Enter a trusted HTTPS CONNECT proxy or copy a host:port or https://host:port and select Import HTTPS gateway. Only this action reads the clipboard. Confirming the address switches to manual mode and clears any previous custom SNI on import. Manual sessions require a tap to start after reload.

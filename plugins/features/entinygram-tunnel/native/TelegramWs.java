@@ -14,27 +14,33 @@ final class TelegramWs {
 
     TelegramWs(OutputStream send) { this.send = send; }
 
-    // Production bootstrap addresses and common alternatives. Never guess a DC
-    // for a new address, a test server, or an arbitrary SOCKS destination.
-    static String endpoint(byte[] ip) throws IOException {
-        String address = InetAddress.getByAddress(ip).getHostAddress();
-        int dc;
-        switch (address) {
-            case "149.154.175.50": case "149.154.175.53": dc = 1; break;
-            case "149.154.167.50": case "149.154.167.51":
-                dc = 2; break;
-            case "149.154.175.100": dc = 3; break;
-            case "149.154.167.91": case "149.154.167.92": dc = 4; break;
-            case "149.154.171.5": case "91.108.56.100": dc = 5; break;
-            default:
-                if (ip.length != 16) throw new IOException("Unknown Telegram DC");
-                String[] v6 = {"2001:b28:f23d:f001::a", "2001:67c:4e8:f002::a",
-                    "2001:b28:f23d:f003::a", "2001:67c:4e8:f004::a", "2001:b28:f23f:f005::a"};
-                for (dc = 1; dc <= 5; dc++)
-                    if (Arrays.equals(ip, InetAddress.getByName(v6[dc-1]).getAddress())) break;
-                if (dc > 5) throw new IOException("Unknown Telegram DC");
+    // Select both host and path from the SOCKS destination, not a global
+    // account flag. Production and test connections can run concurrently.
+    static URI endpoint(byte[] ip) throws IOException {
+        InetAddress address = InetAddress.getByAddress(ip);
+        switch (address.getHostAddress()) {
+            case "149.154.175.40": return route(1, true);
+            case "149.154.167.40": return route(2, true);
+            case "149.154.175.117": return route(3, true);
+            case "149.154.175.50": case "149.154.175.53": return route(1, false);
+            case "149.154.167.50": case "149.154.167.51": return route(2, false);
+            case "149.154.175.100": return route(3, false);
+            case "149.154.167.91": case "149.154.167.92": return route(4, false);
+            case "149.154.171.5": case "91.108.56.100": return route(5, false);
         }
-        return "kws" + dc + ".web.telegram.org";
+        if (ip.length == 16) {
+            String[] prefixes = {"2001:b28:f23d:f001::", "2001:67c:4e8:f002::",
+                "2001:b28:f23d:f003::", "2001:67c:4e8:f004::", "2001:b28:f23f:f005::"};
+            for (int i = 0; i < prefixes.length; i++) {
+                if (address.equals(InetAddress.getByName(prefixes[i] + "a"))) return route(i + 1, false);
+                if (i < 3 && address.equals(InetAddress.getByName(prefixes[i] + "e"))) return route(i + 1, true);
+            }
+        }
+        throw new IOException("Unknown Telegram DC");
+    }
+
+    private static URI route(int dc, boolean test) {
+        return URI.create("wss://kws" + dc + ".web.telegram.org/apiws" + (test ? "_test" : ""));
     }
 
     static String accept(String key) throws IOException {
@@ -45,11 +51,11 @@ final class TelegramWs {
         } catch (NoSuchAlgorithmException e) { throw new IOException(e); }
     }
 
-    void upgrade(InputStream in, String host) throws IOException {
+    void upgrade(InputStream in, URI endpoint) throws IOException {
         byte[] nonce = new byte[16];
         random.nextBytes(nonce);
         String key = Base64.getEncoder().encodeToString(nonce);
-        send.write(("GET /apiws HTTP/1.1\r\nHost: " + host +
+        send.write(("GET " + endpoint.getRawPath() + " HTTP/1.1\r\nHost: " + endpoint.getHost() +
             "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13" +
             "\r\nSec-WebSocket-Protocol: binary\r\nSec-WebSocket-Key: " + key + "\r\n\r\n")
             .getBytes(StandardCharsets.US_ASCII));
