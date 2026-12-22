@@ -14,6 +14,7 @@ export default defineConfig({
         version: '1.0.0',
         description: 'Watch your own HLS channels with quality controls, captions, favorites and picture-in-picture',
         grants: ['unsafe.jvm', 'fs'],
+        extra: { 'entiny-tags': 'media' },
       },
     },
   },
