@@ -1,175 +1,136 @@
-import { type StringKey, t } from './i18n.js'
+import { t } from './i18n.js'
+import { DSP, profiles, state } from './dsp.js'
+import { little, preview, stopPreview } from './preview.js'
 
-const PRESETS: Array<{ id: string, mode: number, step: number }> = [
-  { id: 'off', mode: 0, step: 0 },
-  // step is how far the delay moves per sample in 1/256 sample: (1 - pitch ratio) * 256
-  { id: 'deep', mode: 1, step: 51 },
-  { id: 'high', mode: 1, step: -102 },
-  { id: 'girl', mode: 1, step: -77 },
-  { id: 'robot', mode: 2, step: 0 },
-]
-
-const SCOPES = ['everywhere', 'messages', 'calls']
-
-const RING_SIZE = 2048
-// delay window of 1024 samples in 1/256 units; HALF is where the second tap sits
-const WINDOW = 1024 * 256
-const HALF = WINDOW / 2
-const CARRIER_HZ = 50
-
-const JArray: any = inu.jvm.cls('java.lang.reflect.Array')
-const intType: any = inu.jvm.cls('java.lang.Integer').getStaticField('TYPE')
-const AudioRecord: any = inu.jvm.cls('android.media.AudioRecord')
-const ByteOrder: any = inu.jvm.cls('java.nio.ByteOrder')
-const LITTLE: any = ByteOrder.getStaticField('LITTLE_ENDIAN')
-const Log: any = inu.jvm.cls('android.util.Log')
-const TAG = 'VoiceChanger'
+const routes = ['voice', 'round', 'calls'] as const
+const AudioRecord = inu.jvm.cls('android.media.AudioRecord')
 const JThread: any = inu.jvm.cls('java.lang.Thread')
-// WebRTC reads the microphone on this thread, which tells a call from a voice or video message
-const CALL_THREAD = 'AudioRecordJavaThread'
+const SystemClass: any = inu.jvm.cls('java.lang.System')
+const slots: any = new (inu.jvm.cls('java.util.concurrent.atomic.AtomicReferenceArray'))(3)
+const epoch: any = new (inu.jvm.cls('java.util.concurrent.atomic.AtomicInteger'))(0)
+const started = inu.xposed.routine(() => { epoch.incrementAndGet() })
 
-// state shared with the routine: 0 mode, 1 write position, 2 delay, 3 delay step, 4 carrier phase, 5 calls seen, 6 scope (0 everywhere, 1 messages, 2 calls)
-const STATE: any = JArray.callStatic('newInstance', intType, 8)
-const RING: any = JArray.callStatic('newInstance', intType, RING_SIZE)
-
-const MASK = RING_SIZE - 1
-
-// Runs after the app read a chunk of microphone PCM16 and changes it in place. It stays in Java on purpose:
-// a chunk is 10-20 ms of audio, so every sample costs, and the effects keep the chunk length.
 const process = inu.xposed.routine((ctx: any) => {
   const bytes = ctx.returnValue
-  if (bytes === null || bytes <= 0) return
-  const mode = STATE[0]
-  if (mode === 0) return
-  const thread = JThread.currentThread().getName()
-  const call = thread.startsWith(CALL_THREAD)
-  const scope = STATE[6]
-  if (scope === 1 && call) return
-  if (scope === 2 && !call) return
-  const calls = STATE[5]
-  STATE[5] = calls + 1
-  if (calls % 200 === 0) Log.d(TAG, 'chunk ' + calls + ' bytes=' + bytes + ' mode=' + mode + ' thread=' + thread)
+  if (bytes === null || bytes <= 0 || bytes % 2 !== 0) return
+  const name = JThread.currentThread().getName()
+  let route = 0
+  if (name.startsWith('AudioRecordJavaThread')) route = 2
+  else if (name.startsWith('RoundVideoAudioEncoder')) route = 1
+  else if (!name.startsWith('AudioRecorderCapture') && !name.startsWith('recordQueue')) return
+  const s = slots.get(route)
+  if (s === null) return
+  const recorder = ctx.thisObject
+  const rate = recorder.getSampleRate()
+  if (rate < 8000 || rate > 96000 || recorder.getAudioFormat() !== 2 || recorder.getChannelCount() !== 1) return
   const buf = ctx.args[0]
-  const base = buf.position()
-  const count = bytes / 2
-  const order = buf.order()
-  buf.order(LITTLE)
-  try {
-    let w = STATE[1]
-    if (mode === 1) {
-      let d1 = STATE[2]
-      const step = STATE[3]
-      for (let i = 0; i < count; i++) {
-        const at = base + i * 2
-        const x = buf.getShort(at)
-        RING[w & MASK] = x
-        let d2 = d1 + HALF
-        if (d2 >= WINDOW) d2 -= WINDOW
-        const x1 = RING[(w - (d1 >> 8)) & MASK]
-        const x2 = RING[(w - (d2 >> 8)) & MASK]
-        let a = d1
-        if (a > HALF) a = WINDOW - a
-        let out = (x1 * a + x2 * (HALF - a)) / HALF
-        if (out > 32767) out = 32767
-        if (out < -32768) out = -32768
-        buf.putShort(at, out)
-        w++
-        d1 += step
-        if (d1 >= WINDOW) d1 -= WINDOW
-        if (d1 < 0) d1 += WINDOW
-      }
-      STATE[2] = d1
-    } else {
-      let ph = STATE[4]
-      const rate = ctx.thisObject.getSampleRate()
-      const inc = CARRIER_HZ * 65536 / rate
-      for (let i = 0; i < count; i++) {
-        const at = base + i * 2
-        const x = buf.getShort(at)
-        let d = ph - 32768
-        if (d < 0) d = -d
-        buf.putShort(at, x * (d - 16384) * 2 / 32768)
-        ph += inc
-        if (ph >= 65536) ph -= 65536
-      }
-      STATE[4] = ph
-    }
-    STATE[1] = w & MASK
-  } catch (e) {
-    Log.d(TAG, 'process failed: ' + (e as any).toString())
-  } finally {
-    buf.order(order)
+  if (buf === null || bytes > buf.capacity() || !buf.isDirect() || buf.isReadOnly()) return
+  const session = SystemClass.identityHashCode(recorder)
+  const generation = epoch.get()
+  if (session !== s[12] || generation !== s[13] || rate !== s[14]) {
+    for (let i = 5; i < 12; i++) s[i] = 0
+    s[12] = session
+    s[13] = generation
+    s[14] = rate
   }
+  // AudioRecord writes from offset zero regardless of the caller's position.
+  const pcm = buf.duplicate()
+  pcm.clear()
+  pcm.order(little)
+  DSP.render(pcm, 0, bytes, rate, s)
 })
 
-let unhook: Array<() => void> = []
+const controls = [
+  ['intensity', 0, 100, 100, 1],
+  ['pitch', -45, 90, 15, 1],
+  ['resonance', 0, 3000, 1200, 100],
+  ['echo', 0, 60, 15, 1],
+] as const
 
-function install(): void {
-  if (unhook.length > 0) return
-  console.log('voice-changer: hooking AudioRecord.read')
-  for (const sig of ['read(Ljava/nio/ByteBuffer;I)I', 'read(Ljava/nio/ByteBuffer;II)I']) {
+const draft = new Map<string, string>()
+function get(key: string) { return draft.get(key) ?? localStorage.getItem(key) }
+
+function chosen(route: string) {
+  const scope = localStorage.getItem('scope')
+  const excluded = route === 'calls' ? scope === 'messages' : scope === 'calls'
+  const id = get(route + '.preset') ?? (excluded ? 'off' : localStorage.getItem('preset'))
+  return Math.max(0, profiles.findIndex(p => p[0] === id))
+}
+
+function read(route: string, index: number) {
+  const [key, min, max, fallback] = controls[index]
+  const n = Number(get(route + '.' + key) ?? fallback)
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback
+}
+
+function settings(route: string) {
+  return state(chosen(route), read(route, 0), read(route, 1), read(route, 2), read(route, 3))
+}
+
+const hooks: Array<() => void> = []
+function uninstall() {
+  while (hooks.length) hooks.pop()?.()
+}
+
+function apply(index: number) {
+  const route = routes[index]
+  slots.call('set', index, chosen(route) && read(route, 0) ? settings(route) : null)
+  if (!routes.some((_, j) => slots.call('get', j) != null)) uninstall()
+  else if (!hooks.length) {
     try {
-      unhook.push(inu.xposed.hookMethod(AudioRecord.getDeclaredMethod(sig), { after: process }))
-      console.log(`voice-changer: hooked ${sig}`)
+      // The three capture paths use this overload even on API 23+, where
+      // hooking the delegated three-argument overload too can double the effect.
+      hooks.push(inu.xposed.hookMethod(AudioRecord.getDeclaredMethod('startRecording()V'), { after: started }))
+      hooks.push(inu.xposed.hookMethod(AudioRecord.getDeclaredMethod('read(Ljava/nio/ByteBuffer;I)I'), { after: process }))
     } catch (e) {
-      console.warn(`voice-changer: could not hook ${sig}`, e)
+      uninstall()
+      console.warn('voice-changer hook', e)
+      inu.ui.toast(t('hookError'))
     }
   }
 }
 
-function uninstall(): void {
-  if (unhook.length > 0) console.log('voice-changer: unhooked')
-  for (const off of unhook) off()
-  unhook = []
-}
+routes.forEach((_, i) => apply(i))
+inu.onUnload(() => { stopPreview(); uninstall() })
 
-function chosen(): number {
-  const index = PRESETS.findIndex(p => p.id === localStorage.getItem('preset'))
-  return index < 0 ? 0 : index
-}
-
-function scopeIndex(): number {
-  const index = SCOPES.indexOf(localStorage.getItem('scope') ?? '')
-  return index < 0 ? 0 : index
-}
-
-function apply(): void {
-  const preset = PRESETS[chosen()]
-  JArray.callStatic('setInt', STATE, 3, preset.step)
-  JArray.callStatic('setInt', STATE, 6, scopeIndex())
-  JArray.callStatic('setInt', STATE, 0, preset.mode)
-  if (preset.mode === 0) uninstall()
-  else install()
-}
-
-apply()
-
-const titles = (): string[] => PRESETS.map(p => t(p.id as StringKey))
-const scopeTitles = (): string[] => SCOPES.map(id => t(id as StringKey))
-
-
-inu.registerSettings(inu.ui.settingsPage({
+const page = inu.ui.settingsPage({
   title: t('title'),
-  items: () => [
-    inu.ui.select({
-      id: 'preset',
-      text: t('title'),
-      items: titles(),
-      selected: chosen(),
-      onChange: (index) => {
-        localStorage.setItem('preset', PRESETS[index]?.id ?? 'off')
-        apply()
-      },
-    }),
-    inu.ui.select({
-      id: 'scope',
-      text: t('where'),
-      items: scopeTitles(),
-      selected: scopeIndex(),
-      onChange: (index) => {
-        localStorage.setItem('scope', SCOPES[index] ?? 'everywhere')
-        apply()
-      },
-    }),
-  ],
-}))
+  onClose: () => { stopPreview(); draft.clear() },
+  items: () => routes.flatMap((route, i) => {
+    const selected = chosen(route)
+    const custom = profiles[selected][0] === 'custom'
+    return [
+      inu.ui.separator(t(route)),
+      inu.ui.select({
+        id: route + '.preset', text: t(route), items: profiles.map(p => t(p[0])), selected,
+        onChange: index => {
+          stopPreview()
+          draft.set(route + '.preset', profiles[index]?.[0] ?? 'off')
+          page.invalidate()
+        },
+      }),
+      ...controls.slice(0, custom ? 4 : 1).map(([key, min, max, fallback, step], j) =>
+        inu.ui.slider({
+          id: route + '.' + key, text: t(key), min, max, step, default: fallback,
+          value: read(route, j), label: n => n + (key === 'resonance' ? ' Hz' : '%'),
+          onChange: n => {
+            stopPreview()
+            draft.set(route + '.' + key, String(n))
+          },
+        })),
+      inu.ui.button({ text: t('preview'), onClick: () => preview(settings(route)) }),
+      inu.ui.button({ text: t('apply'), onClick: () => {
+        stopPreview()
+        for (const [key, value] of draft) {
+          if (key.startsWith(route + '.')) {
+            localStorage.setItem(key, value)
+            draft.delete(key)
+          }
+        }
+        apply(i)
+        if (hooks.length || !chosen(route) || !read(route, 0)) inu.ui.toast(t('saved'))
+      } }),
+    ]
+  }),
+})
+inu.registerSettings(page)

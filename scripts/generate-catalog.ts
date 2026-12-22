@@ -3,24 +3,13 @@
 import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { claim, identity, parseHeader } from './release-header.ts'
 import { MAX_TAGS, TAGS } from './tags.ts'
 
 const root = join(import.meta.dir, '..')
 const out = join(root, 'release')
 const repo = process.env.GITHUB_REPOSITORY ?? 'entinyGram/plugins'
 const releaseUrl = `https://github.com/${repo}/releases/download/plugins`
-
-interface Header { [key: string]: string[] }
-
-function parseHeader(source: string): Header {
-  const header: Header = {}
-  for (const line of source.split('\n')) {
-    if (line.startsWith('// ==/InuPlugin==')) break
-    const m = line.match(/^\/\/\s*@(\S+)\s*(.*)$/)
-    if (m) (header[m[1]] ??= []).push(m[2].trim())
-  }
-  return header
-}
 
 const known = new Set<string>(TAGS.map(tag => tag.id))
 
@@ -54,14 +43,17 @@ function pluginDirs(): Map<string, string> {
 }
 
 const dirs = pluginDirs()
+const ids = new Map<string, string>()
+const slugs = new Map<string, string>()
 const plugins = []
 for (const file of readdirSync(out).filter(name => name.endsWith('.inu.js')).sort()) {
   const buffer = readFileSync(join(out, file))
-  const header = parseHeader(buffer.toString('utf8'))
-  const id = header.id?.[0]
-  const version = header.version?.[0]
-  const name = header.name?.[0]
-  if (!id || !version || !name) throw new Error(`${file}: the header needs @id, @name and @version`)
+  const { header, id, name, version } = identity(buffer.toString('utf8'), file)
+  const slug = id.replace(/^entinygram\./, '')
+  claim(ids, id, file)
+  claim(slugs, slug, file)
+  const api = Number(header['plugin-api']?.[0] ?? 1)
+  if (!Number.isSafeInteger(api) || api < 1) throw new Error(`${file}: invalid @plugin-api`)
 
   const tags = (header['entiny-tags']?.[0] ?? '').split(/\s+/).filter(Boolean)
   if (tags.length === 0 || tags.length > MAX_TAGS) throw new Error(`${file}: a plugin takes 1 to ${MAX_TAGS} tags, got ${tags.length}`)
@@ -77,11 +69,11 @@ for (const file of readdirSync(out).filter(name => name.endsWith('.inu.js')).sor
 
   plugins.push({
     id,
-    slug: id.replace(/^entinygram\./, ''),
+    slug,
     name,
     author: header.author?.[0] ?? '',
     version,
-    api: Number(header['plugin-api']?.[0] ?? 1),
+    api,
     grants: header.grant ?? [],
     requires: header.requires ?? [],
     tags,
@@ -90,7 +82,7 @@ for (const file of readdirSync(out).filter(name => name.endsWith('.inu.js')).sor
     changelog: changelog ? { en: changelog } : null,
     file: {
       name: file,
-      url: `${releaseUrl}/${file}`,
+      url: `${releaseUrl}/${encodeURIComponent(file)}`,
       size: buffer.length,
       sha256: createHash('sha256').update(buffer).digest('hex'),
     },

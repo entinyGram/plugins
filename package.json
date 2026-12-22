@@ -28,5 +28,8 @@
     "sdk/*",
     "plugins/core/*",
     "plugins/features/*"
-  ]
+  ],
+  "overrides": {
+    "cross-spawn": "7.1.2"
+  }
 }
