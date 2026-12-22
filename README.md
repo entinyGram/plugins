@@ -31,6 +31,7 @@ every plugin is a standalone `.inu.js` bundle with its own settings page under `
 | [no vibration](plugins/features/no-vibration/) | `entinygram.no-vibration` | `1.2.0` | deprecated | haptics, vibration and notification vibration, each on its own switch |
 | [registration date](plugins/features/reg-date/) | `entinygram.reg-date` | `1.0.0` | deprecated | estimated account registration date in the profile menu |
 | [custom marks](plugins/features/custom-marks/) | `entinygram.custom-marks` | `1.0.0` | active | your own text for the edited and deleted marks |
+| [chat backups](plugins/features/chat-backups/) | `entinygram.chat-backups` | `1.0.0` | active | back up selected chats and import .egchats locally |
 | [colored online dots](plugins/features/presence-dots/) | `entinygram.presence-dots` | `1.0.0` | active | customizable colors for online and exact last-seen statuses |
 | [blocked avatars](plugins/features/blocked-avatars/) | `entinygram.blocked-avatars` | `1.2.0` | active | avatar markers and optional local block signals with per-account history |
 | [voice changer](plugins/features/voice-changer/) | `entinygram.voice-changer` | `1.2.0` | active | changes your voice in voice and video messages and calls |
@@ -50,6 +51,7 @@ the app shows the requested grants before installing.
 ## develop
 
 needs [bun](https://bun.sh/) and a device with entinyGram and developer mode on.
+For chat backups and full builds, also install [the native build tools](plugins/features/chat-backups/#build).
 
 ```sh
 git clone https://github.com/entinyGram/plugins.git
