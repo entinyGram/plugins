@@ -72,6 +72,13 @@
         "@inugram/plugin-types": "workspace:*",
       },
     },
+    "plugins/features/entinygram-tv": {
+      "name": "@entiny-plugins/entinygram-tv",
+      "devDependencies": {
+        "@inugram/cli": "workspace:*",
+        "@inugram/plugin-types": "workspace:*",
+      },
+    },
     "plugins/features/no-via-bot": {
       "name": "@entiny-plugins/no-via-bot",
       "devDependencies": {
@@ -218,6 +225,8 @@
     "@entiny-plugins/doc-viewer": ["@entiny-plugins/doc-viewer@workspace:plugins/features/doc-viewer"],
 
     "@entiny-plugins/download-queue": ["@entiny-plugins/download-queue@workspace:plugins/features/download-queue"],
+
+    "@entiny-plugins/entinygram-tv": ["@entiny-plugins/entinygram-tv@workspace:plugins/features/entinygram-tv"],
 
     "@entiny-plugins/no-via-bot": ["@entiny-plugins/no-via-bot@workspace:plugins/features/no-via-bot"],
 
