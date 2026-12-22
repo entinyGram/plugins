@@ -7,7 +7,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import javax.net.ssl.*;
 
-// Telegram speaks SOCKS5. Only accept authenticated CONNECTs to numeric addresses.
+// SOCKS5 CONNECT and an optional, separately authenticated loopback UDP association.
 public final class Tunnel implements Closeable {
     private final String host, auth;
     private final int port;
@@ -15,6 +15,7 @@ public final class Tunnel implements Closeable {
     private final int buffer, preference;
     private final TlsProfile tls;
     private ServerSocket shared;
+    private volatile UdpRelay udp;
     public final java.util.concurrent.atomic.AtomicLong received = new java.util.concurrent.atomic.AtomicLong();
     public volatile String error = "";
     private final String shareToken = UUID.randomUUID().toString();
@@ -48,6 +49,17 @@ public final class Tunnel implements Closeable {
     }
 
     public int port() { return listener.getLocalPort(); }
+
+    public synchronized String enableUdp(String ip, int port) throws IOException {
+        if (listener.isClosed() || udp != null) throw new IOException();
+        udp = new UdpRelay(tls.noise,ip,port);
+        return "127.0.0.1:" + port() + "  user tg  password " + udp.token;
+    }
+
+    public synchronized void disableUdp() {
+        if (udp != null) udp.close();
+        udp = null;
+    }
 
     public synchronized String share(String ip) throws IOException {
         if (listener.isClosed() || shared != null || !ip.matches("[0-9.]+")) throw new IOException();
@@ -94,13 +106,27 @@ public final class Tunnel implements Closeable {
             for (int n = in.readUnsignedByte(); n > 0; n--) password |= in.readUnsignedByte() == 2;
             if (!password) return;
             out.write(new byte[]{5, 2});
-            if (in.readUnsignedByte() != 1 || !"tg".equals(field(in)) || !credential.equals(field(in))) return;
+            if (in.readUnsignedByte() != 1 || !"tg".equals(field(in))) return;
+            String passwordValue = field(in);
+            UdpRelay relay = udp;
+            boolean udpOnly = relay != null && token.equals(credential) && relay.token.equals(passwordValue);
+            if (!udpOnly && !credential.equals(passwordValue)) return;
             out.write(new byte[]{1, 0});
-            if (in.readUnsignedByte() != 5 || in.readUnsignedByte() != 1 || in.readUnsignedByte() != 0) return;
+            if (in.readUnsignedByte() != 5) return;
+            int command = in.readUnsignedByte();
+            if (command != (udpOnly ? 3 : 1) || in.readUnsignedByte() != 0) {
+                out.write(new byte[]{5,7,0,1,0,0,0,0,0,0});
+                return;
+            }
             int kind = in.readUnsignedByte();
             if (kind != 1 && kind != 4) return;
             byte[] ip = new byte[kind == 1 ? 4 : 16];
             in.readFully(ip);
+            if (udpOnly) {
+                try { relay.associate(client,ip,in.readUnsignedShort(),pool); }
+                catch (IOException | RejectedExecutionException ignored) {}
+                return;
+            }
             String address = InetAddress.getByAddress(ip).getHostAddress();
             String target = (kind == 4 ? "[" + address + "]" : address) + ":" + in.readUnsignedShort();
             boolean automatic = host.isEmpty();
@@ -110,7 +136,7 @@ public final class Tunnel implements Closeable {
             Socket raw = connected = Dialer.connect(Dialer.order(InetAddress.getAllByName(remote), preference),
                 remotePort, live, client);
             if (listener.isClosed() || client.isClosed()) return;
-            transport = tls.mask != null ? bridge(raw) : raw;
+            transport = (tls.mask != null || tls.merge != null) ? bridge(raw) : raw;
             transport.setSoTimeout(10000);
             Socket upstream = secure(transport, automatic ? remote : identity, remotePort);
             OutputStream send = upstream.getOutputStream();
@@ -179,9 +205,13 @@ public final class Tunnel implements Closeable {
                         peer.setSoTimeout(10000);
                         InputStream in = peer.getInputStream();
                         OutputStream out = raw.getOutputStream();
-                        tls.mask.write(in,out);
-                        peer.setSoTimeout(0);
-                        pump(in,out,false);
+                        Merge.Writer writer = tls.merge == null ? null : tls.merge.new Writer(out);
+                        if (tls.mask != null) tls.mask.write(in,writer == null ? out : writer);
+                        if (writer != null) writer.relay(peer,in,buffer);
+                        else {
+                            peer.setSoTimeout(0);
+                            pump(in,out,false);
+                        }
                     } catch (IOException ignored) {}
                     finally { closeSocket(peer); closeSocket(raw); }
                 });
@@ -250,6 +280,7 @@ public final class Tunnel implements Closeable {
     }
 
     public synchronized void close() {
+        disableUdp();
         if (shared != null) try { shared.close(); } catch (IOException ignored) {}
         try { listener.close(); } catch (IOException ignored) {}
         for (Socket s : live) closeSocket(s);

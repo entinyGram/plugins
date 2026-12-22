@@ -9,17 +9,21 @@ final class TlsProfile {
     final String version;
     final String suites;
     final HelloRecords mask;
+    final Merge merge;
+    final UdpNoise noise;
     static final String DEFAULT = "auto||";
     static final String LEGACY = "auto||tlshello:6,98,1:0:4";
 
     TlsProfile(String encoded) {
         if (encoded.length() > 8192) throw new IllegalArgumentException();
         String[] fields = encoded.split("[|]", -1);
-        if (fields.length != 3 || !Arrays.asList("auto","1.2","1.3").contains(fields[0]))
+        if ((fields.length != 3 && fields.length != 5) || !Arrays.asList("auto","1.2","1.3").contains(fields[0]))
             throw new IllegalArgumentException();
         version = fields[0];
         suites = fields[1];
         if (!suites.isEmpty() && version.equals("1.3")) throw new IllegalArgumentException();
+        merge = fields.length == 5 && !fields[3].isEmpty() ? new Merge(fields[3]) : null;
+        noise = fields.length == 5 && !fields[4].isEmpty() ? new UdpNoise(fields[4]) : null;
         mask = fields[2].isEmpty() ? null : new HelloRecords(fields[2]);
     }
 

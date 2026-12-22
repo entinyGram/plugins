@@ -11,6 +11,7 @@ class Manager {
     if (name === 'choices') return 'TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256:TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384'
     if (name === 'testing') return state === 'Checking'
     calls.push([name,...args])
+    if (name === 'enableUdp') return 'session-secret'
     if (name === 'state') return state
     if (name === 'error') return reason
     if (name === 'start' && blocked) return false
@@ -197,3 +198,39 @@ await tap('Saved profiles')
 assert.equal(JSON.parse(saved).tlsProfiles.length,0)
 unload()
 console.log('TLS migration, presets, validation, clipboard, one-shot checks and cancellation passed')
+
+await load('{"auto":true,"enabled":false,"splitHello":true,"profile":1,"host":"","port":443,"sni":""}')
+await tap('Advanced')
+const change = (id,value) => settings.items().find(x => x.id === id).onChange(value)
+await change('merge',true)
+await change('noise',true)
+await change('splitHello',false)
+const combined = JSON.parse(saved).tls.finalMask
+assert.deepEqual(combined.tcp.map(r => r.type),['merge'])
+assert.equal(combined.udp[0].settings.noise.length,10)
+await tap('Export TLS')
+await tap('Reset TLS')
+answers.push(clipboard)
+await tap('Import TLS')
+assert.deepEqual(JSON.parse(saved).tls.finalMask,combined)
+for (const mask of [{tcp:[...combined.tcp,...combined.tcp]},
+  {udp:[{type:'noise',settings:{noise:[{rand:1401}]}}]},
+  {udp:[{type:'noise',settings:{noise:Array(16).fill({rand:1400})}}]}]) {
+  answers.push(JSON.stringify(mask))
+  await tap('Custom finalMask')
+  assert.deepEqual(JSON.parse(saved).tls.finalMask,combined)
+}
+await settings.items()[0].onChange(true)
+assert.match(calls.find(c => c[0] === 'start').at(-2),/^auto\|\|\|100:30:16384\|28:1200-1230/)
+answers.push('127.0.0.1:7777',0)
+await tap('Enable direct UDP')
+assert.ok(!calls.some(c => c[0] === 'enableUdp'))
+answers.push('127.0.0.1:7777',1,null)
+await tap('Enable direct UDP')
+assert.deepEqual(calls.find(c => c[0] === 'enableUdp'),['enableUdp','127.0.0.1',7777])
+assert.equal(preview,'session-secret')
+assert.doesNotMatch(saved + clipboard,/session-secret|7777/)
+await tap('Disable direct UDP')
+assert.ok(calls.some(c => c[0] === 'disableUdp'))
+unload()
+console.log('Merge, UDP Noise profile round trip and direct UDP consent passed')

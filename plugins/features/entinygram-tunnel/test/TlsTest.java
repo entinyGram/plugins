@@ -13,6 +13,7 @@ public class TlsTest {
             String suite = "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256";
             String patt = "tlshello:6,98,1:0:0;1-1:114,1:1:11";
             for (String encoded : new String[]{TlsProfile.DEFAULT, TlsProfile.LEGACY, "1.2|" + suite + "|" + patt,
+                    "auto|||100:30:16384|", "1.2|" + suite + "|" + patt + "|2:5:512|28:3:0",
                     "1.3||tlshello:12-20,100:0-1:3-6", "auto|" + suite + "|1-1:120,32:0:12"})
             for (String host : new String[]{"127.0.0.1", "gateway.test", "localhost"}) {
                 boolean valid = !host.equals("localhost");

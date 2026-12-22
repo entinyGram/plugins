@@ -8,7 +8,7 @@ final class HelloRecords {
     private final Rule[] rules;
     private final boolean legacy;
 
-    private static final class Range {
+    static final class Range {
         final int low, high;
         Range(String text, int min, int max) {
             String[] parts = text.split("-", -1);
@@ -19,7 +19,7 @@ final class HelloRecords {
         int value() { return low == high ? low : ThreadLocalRandom.current().nextInt(low,high+1); }
     }
 
-    private static Range[] list(String text, int min, int max) {
+    static Range[] list(String text, int min, int max) {
         String[] parts = text.split(",", -1);
         if (parts.length > 32) throw new IllegalArgumentException();
         Range[] values = new Range[parts.length];

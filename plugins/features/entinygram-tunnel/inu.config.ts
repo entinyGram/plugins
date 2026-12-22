@@ -11,7 +11,7 @@ export default defineConfig({
         id: 'entinygram.tunnel',
         name: 'entinyGram Tunnel',
         author: 'Graveyard9988',
-        version: '0.4.0',
+        version: '0.5.0',
         description: 'Automatic Telegram WebSocket or manual HTTPS CONNECT tunnel',
         grants: ['unsafe.jvm', 'fs', 'clipboard.read', 'clipboard.write'],
         extra: { 'entiny-tags': 'privacy' },

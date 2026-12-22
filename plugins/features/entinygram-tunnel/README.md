@@ -27,7 +27,7 @@ Stop the tunnel to edit settings. They apply to both Telegram WebSocket and manu
 - Native and the PattNG-compatible `unsafe` label both use Android's TLS provider. Neither simulates a browser or Go fingerprint. Chain and hostname verification stay on.
 - Auto allows enabled TLS 1.2 and 1.3. Selecting an unavailable version is rejected. Android controls TLS 1.3 suites. The TLS 1.2 picker and colon-separated custom list accept enabled ECDHE RSA/ECDSA suites with AES-GCM or ChaCha20-Poly1305. The two PattNG-derived cipher presets use the supported AEAD subset in preferred order and select TLS 1.2. A provider may reorder suites.
 - Save up to 12 named profiles. Test profile runs a single Telegram probe through a temporary local listener, releases the route lock, and never applies the route. Saved profiles can also be tested without replacing the current profile. Manual credentials are requested per test. Clipboard export includes only the active TLS settings. Import accepts a full profile or a bare TCP mask after review.
-- The supported finalMask subset is one to four ordered TCP fragment rules for the first ClientHello. The optional first `tlshello` rule splits TLS records. Subsequent `1-1` rules split writes, which the OS may coalesce. Other packet ranges, UDP noise, merge, zero-length fragments and unknown keys are rejected. No Xray runtime is used.
+- finalMask accepts up to four ordered TCP fragment rules for the first ClientHello. An optional first `tlshello` rule splits TLS records. Subsequent `1-1` rules split writes, which the OS or Merge may coalesce. Unknown keys and unsupported rules are rejected. No Xray runtime is used.
 
 Example profile for clipboard import
 
@@ -45,7 +45,7 @@ Example profile for clipboard import
 }
 ```
 
-Lengths (1–16384 bytes) and delays (0–200 ms) accept up to 32 numbers or inclusive ranges such as `"8-16"`. The last value repeats. maxSplit limits the number of parts, with zero using the safety cap of 512. The handshake fails closed above 2048 writes or 1500 ms of requested delays. Blank finalMask input disables fragmentation.
+Lengths (1–16384 bytes) and delays (0–200 ms) accept up to 32 numbers or inclusive ranges such as `"8-16"`. The last value repeats. maxSplit limits the number of parts, with zero using the safety cap of 512. The handshake fails closed above 2048 writes or 1500 ms of requested delays. Blank finalMask input clears all mask rules.
 
 ## Manual connection
 
@@ -62,3 +62,22 @@ The JVM grant loads the bundled DEX and accesses Telegram routing and optional P
 ## Development
 
 Install workspace dependencies, JDK 17+, Android platform 35 and build tools 35.0.0. Set ANDROID_HOME or override ANDROID_JAR and D8. Run bash build-native.sh, bun run check and bun run build. Generated DEX source is excluded from Git. Run bash test/run.sh and node test/settings.mjs (Node 24). On Android verify restoration with an existing proxy, failed first probe, Wi-Fi changes, background resume, account changes, LAN revocation and plugin unload.
+
+### TCP Merge and UDP Noise (0.5.0)
+
+Both options default to off under Advanced TLS Settings. Use either section alone or paste this example into Custom finalMask.
+
+```json
+{
+  "tcp": [{"type":"merge","settings":{"times":100,"delayMs":30,"maxBytes":16384}}],
+  "udp": [{"type":"noise","settings":{"reset":"28","noise":[{"rand":"1200-1230","delay":"10"}]}}]
+}
+```
+
+Merge must be last in TCP. It batches outbound bytes per WebSocket or HTTPS CONNECT connection until idle for delayMs (1–200 ms), full (maxBytes 1–65536), or EOF. After times batches (1–10000, zero for unlimited) writes pass through. The switch uses the example values. This can increase latency and combine previously split writes.
+
+Telegram uses TCP here. UDP Noise runs only for a separate local SOCKS5 UDP client. Importing a profile, starting Telegram or testing TLS sends no UDP noise. After starting, choose Enable direct UDP and confirm a numeric IPv4:port you control. **Traffic goes directly to that peer outside the TCP tunnel and exposes your source IP.** Use a service that tolerates random packets. The relay adds no encryption and returns all peer replies, including replies to noise.
+
+Use the displayed temporary credentials on loopback. Bind the client to 127.0.0.1 and supply its nonzero UDP source port in UDP ASSOCIATE. Keep the control connection open. Only one association and unfragmented IPv4 packets to the approved endpoint are accepted. Disable direct UDP or stop the plugin to revoke access. Profiles omit the peer and credentials.
+
+A single noise rule sends 1–16 random packets before the first payload. The switch presets ten entries like the one shown. Each rand is 1–1400 bytes with delay 0–200 ms after sending. Limits per sequence are 20 KiB and 1500 ms. Reset is the outbound idle interval in seconds (0–86400, zero for once per enabled session). Sizes, delays and reset accept inclusive ranges.

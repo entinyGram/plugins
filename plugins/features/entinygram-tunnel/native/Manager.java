@@ -75,6 +75,15 @@ public final class Manager {
         }
     }
 
+    public synchronized String enableUdp(String ip, int port) throws Exception {
+        if (testing || current == null || closed) throw new IllegalStateException();
+        return current.enableUdp(ip,port);
+    }
+
+    public synchronized void disableUdp() {
+        if (current != null) current.disableUdp();
+    }
+
     public synchronized String share(String ip) throws Exception {
         if (!applied || !state().startsWith("Verified")) throw new IllegalStateException();
         return current.share(ip);

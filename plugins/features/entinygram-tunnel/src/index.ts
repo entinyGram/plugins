@@ -36,6 +36,64 @@ function values(v: unknown, min: number, max: number) {
   if (!Array.isArray(v) || !v.length || v.length > 32) throw Error('Expected 1–32 entries')
   return v.map(x => range(x,min,max)).join(',')
 }
+const mergeRule = {type:'merge', settings:{times:100, delayMs:30, maxBytes:16384}}
+const noiseRule = {type:'noise', settings:{reset:'28',noise:Array.from({length:10}, () => ({rand:'1200-1230',delay:'10'}))}}
+function integer(value: unknown, min: number, max: number) {
+  const text = range(value,min,max)
+  if (text.includes('-')) throw Error('Expected a fixed integer')
+  return Number(text)
+}
+function noiseSpec(udp: any) {
+  if (!Array.isArray(udp) || udp.length !== 1) throw Error('Expected one UDP Noise rule')
+  keys(udp[0],['type','settings'])
+  if (udp[0].type !== 'noise') throw Error('Only UDP Noise is supported')
+  const s = udp[0].settings
+  keys(s,['reset','noise'])
+  if (!Array.isArray(s.noise) || !s.noise.length || s.noise.length > 16) throw Error('Expected 1–16 noise entries')
+  const sizes: string[] = [], delays: string[] = []
+  let totalBytes = 0, totalDelay = 0
+  for (const item of s.noise) {
+    keys(item,['rand','delay'])
+    const n = range(item.rand,1,1400), d = range(item.delay ?? 0,0,200)
+    sizes.push(n)
+    delays.push(d)
+    totalBytes += Number(n.split('-').pop())
+    totalDelay += Number(d.split('-').pop())
+  }
+  if (totalBytes > 20480 || totalDelay > 1500) throw Error('UDP noise exceeds 20 KiB or 1500 ms')
+  return [range(s.reset ?? 0,0,86400), sizes.join(','), delays.join(',')].join(':')
+}
+function hasRule(type: string) {
+  return !!tls.finalMask?.tcp?.some((r: any) => r.type === type)
+}
+function toggleMask(type: string, enabled: boolean) {
+  const mask = {...tls.finalMask}
+  if (type === 'noise') {
+    if (enabled) mask.udp = [noiseRule]
+    else delete mask.udp
+  } else {
+    const tcp = (mask.tcp ?? []).filter((r: any) => r.type !== type)
+    if (enabled && type === 'merge') tcp.push(mergeRule)
+    if (enabled && type === 'fragment') tcp.unshift(...legacy.tcp)
+    if (tcp.length) mask.tcp = tcp
+    else delete mask.tcp
+  }
+  saveTls({...tls,finalMask:Object.keys(mask).length ? mask : null})
+}
+let udpSession = ''
+async function enableUdp() {
+  const text = await ui.prompt({title:'Your UDP server · direct IPv4:port',hint:'Enter only a server you control'})
+  if (!text || closed) return
+  const peer = endpoint(text)
+  if (!peer || !/^\d+\.\d+\.\d+\.\d+:\d+$/.test(text.trim())) return fail('Enter a numeric IPv4:port')
+  const choice = await ui.chooser({title:'Direct UDP exposes your IP to ' + peer.host + ':' + peer.port,
+    items:['Cancel','Enable direct UDP for this session'],selected:0})
+  if (choice !== 1 || closed) return
+  try {
+    udpSession = String(engine().call('enableUdp',peer.host,peer.port))
+  } catch { return fail('Cannot enable this UDP peer') }
+  await ui.prompt({title:'Local SOCKS5 UDP only · session credentials',value:udpSession})
+}
 function encode(profile: TlsSettings) {
   keys(profile, ['fingerprint','version','cipherSuites','finalMask'])
   if (!['native','unsafe'].includes(profile.fingerprint)) throw Error('Use native or unsafe')
@@ -44,23 +102,36 @@ function encode(profile: TlsSettings) {
       (profile.cipherSuites && !/^TLS_[A-Z0-9_]+(:TLS_[A-Z0-9_]+)*$/.test(profile.cipherSuites)))
     throw Error('Use colon-separated TLS suite names')
   if (profile.version === '1.3' && profile.cipherSuites) throw Error('TLS 1.3 suites are managed by Android')
-  let rules = ''
+  let rules = '', merge = '', noise = ''
   if (profile.finalMask !== null) {
-    keys(profile.finalMask, ['tcp'])
-    const tcp = profile.finalMask.tcp
-    if (!Array.isArray(tcp) || !tcp.length || tcp.length > 4) throw Error('Expected 1–4 TCP rules')
-    rules = tcp.map((rule,i) => {
+    keys(profile.finalMask, ['tcp','udp'])
+    if ('udp' in profile.finalMask) noise = noiseSpec(profile.finalMask.udp)
+    const tcp = 'tcp' in profile.finalMask ? profile.finalMask.tcp : []
+    if (!Array.isArray(tcp) || (!tcp.length && !noise) || tcp.length > 5) throw Error('Expected TCP or UDP rules')
+    const fragments = tcp.map((rule,i) => {
       keys(rule,['type','settings'])
-      if (rule.type !== 'fragment') throw Error('Only TCP fragment rules are supported')
+      if (rule.type === 'merge') {
+        if (i !== tcp.length - 1) throw Error('Merge must be the last TCP rule')
+        const s = rule.settings
+        keys(s,['times','delayMs','maxBytes'])
+        merge = [integer(s.times ?? 0,0,10000),integer(s.delayMs ?? 30,1,200),
+          integer(s.maxBytes ?? 16384,1,65536)].join(':')
+        return ''
+      }
+      if (rule.type !== 'fragment') throw Error('Expected TCP fragment or merge')
       const s = rule.settings
       keys(s,['packets','lengths','delays','maxSplit'])
       if (s.packets !== '1-1' && !(i === 0 && s.packets === 'tlshello'))
         throw Error('Use tlshello first or 1-1 for TCP writes')
       return [s.packets, values(s.lengths,1,16384), values(s.delays ?? [0],0,200),
         range(s.maxSplit ?? 0,0,512)].join(':')
-    }).join(';')
+    }).filter(Boolean)
+    if (fragments.length > 4) throw Error('Maximum four fragment rules')
+    rules = fragments.join(';')
   }
-  return [profile.version, profile.cipherSuites, rules].join('|')
+  const parts = [profile.version, profile.cipherSuites, rules]
+  if (merge || noise) parts.push(merge, noise)
+  return parts.join('|')
 }
 function saveTls(next: TlsSettings) {
   try {
@@ -71,7 +142,7 @@ function saveTls(next: TlsSettings) {
     }
     if (JSON.stringify(next).length > 8192) return fail('TLS profile exceeds 8192 characters')
     config.tls = tls = next
-    config.splitHello = !!tls.finalMask
+    config.splitHello = hasRule('fragment')
     error = ''
     status = 'Off'
     return true
@@ -88,8 +159,8 @@ async function editJson(mask: boolean, clipboard = false) {
   try {
     if (mask) return saveTls({ ...tls, finalMask: text.trim() ? fromJson(text) : null })
     const parsed = fromJson(text)
-    keys(parsed,['fingerprint','version','cipherSuites','finalMask','tcp'])
-    if ('tcp' in parsed) return saveTls({ ...tls, finalMask: parsed })
+    keys(parsed,['fingerprint','version','cipherSuites','finalMask','tcp','udp'])
+    if ('tcp' in parsed || 'udp' in parsed) return saveTls({ ...tls, finalMask: parsed })
     if (!Object.keys(parsed).length) throw Error('Empty profile')
     return saveTls({ ...defaults(), ...parsed })
   } catch (e) { fail(e instanceof Error ? e.message : 'Invalid profile') }
@@ -162,13 +233,20 @@ function tlsItems() {
         if (s != null && !closed) saveTls({...tls,cipherSuites:s.trim()})
       }, tls.cipherSuites || 'Android defaults'),
     ]),
-    button('Custom finalMask', () => editJson(true), tls.finalMask ? 'TCP fragmentation enabled' : 'Off'),
+    ui.check({id:'merge', text:'TCP Merge', checked:hasRule('merge'),
+      subtitle:'Batch outbound writes · edit limits in finalMask',
+      onChange: enabled => guarded(() => toggleMask('merge', enabled))()}),
+    ui.check({id:'noise', text:'UDP Noise', checked:!!tls.finalMask?.udp,
+      subtitle:'Local SOCKS5 UDP only · requires a separate direct peer after start',
+      onChange: enabled => guarded(() => toggleMask('noise', enabled))()}),
+    button('Custom finalMask', () => editJson(true), tls.finalMask ?
+      [hasRule('fragment') && 'Fragment',hasRule('merge') && 'Merge',tls.finalMask.udp && 'UDP Noise'].filter(Boolean).join(' + ') : 'Off'),
     button('Save named profile', saveNamed, 'TLS settings only'),
     ...(config.tlsProfiles?.length ? [button('Saved profiles', manageNamed, 'Apply, test or delete')] : []),
     button('Import TLS profile', () => editJson(false,true), 'Review clipboard JSON before applying'),
     button('Export TLS profile', () => { inu.clipboard.write(JSON.stringify(tls)); ui.toast('TLS profile copied') },
       'Copies TLS settings only'),
-    button('Test profile', () => connect(true), 'One Telegram check without changing account routes'),
+    button('Test profile', () => connect(true), 'One Telegram TCP check · no UDP or account route changes'),
     button('Reset TLS settings', () => saveTls(defaults()), 'Keep gateway, address order and performance'),
   ]
 }
@@ -295,6 +373,7 @@ function start(host: string, port: number, sni: string, user: string, pass: stri
 
 function stop() {
   lan = ''
+  udpSession = ''
   manager?.call('stop')
   config.enabled = false
   running = false
@@ -323,6 +402,10 @@ const page = ui.settingsPage({
     })]),
     ...(testing ? [] : running ? [
       button('Stop and restore app proxy', stop, 'Also stops LAN sharing'),
+      ...(tls.finalMask?.udp ? (udpSession ? [
+        button('Show local UDP credentials', () => ui.prompt({title:'Local SOCKS5 UDP only',value:udpSession})),
+        button('Disable direct UDP', () => { manager?.call('disableUdp'); udpSession = '' }),
+      ] : [button('Enable direct UDP', enableUdp, 'Separate from Telegram TCP · exposes your IP to your own UDP server')]) : []),
       button('Reconnect now', () => manager?.call('reconnect'), 'Interrupts existing tunnel connections'),
       button(lan ? 'Show LAN credentials' : 'Share on trusted LAN', async () => {
         if (!lan) {
@@ -360,8 +443,8 @@ const page = ui.settingsPage({
         id: 'splitHello',
         text: 'Split TLS ClientHello',
         subtitle: 'Experimental · more resources per connection. Disable if TLS fails.',
-        checked: config.splitHello,
-        onChange: enabled => guarded(() => saveTls({...tls,finalMask:enabled ? legacy : null}))(),
+        checked: hasRule('fragment'),
+        onChange: enabled => guarded(() => toggleMask('fragment', enabled))(),
       }),
       button('Advanced TLS Settings', () => { advanced = !advanced }, advanced ? 'Collapse' : 'Profiles, cipher suites and finalMask'),
       ...(advanced ? tlsItems() : []),
