@@ -121,6 +121,13 @@
         "@inugram/plugin-types": "workspace:*",
       },
     },
+    "plugins/features/entinygram-tunnel": {
+      "name": "@entiny-plugins/entinygram-tunnel",
+      "devDependencies": {
+        "@inugram/cli": "workspace:*",
+        "@inugram/plugin-types": "workspace:*",
+      },
+    },
     "plugins/features/yandex": {
       "name": "@entiny-plugins/yandex",
       "devDependencies": {
@@ -227,6 +234,8 @@
     "@entiny-plugins/text-animation": ["@entiny-plugins/text-animation@workspace:plugins/features/text-animation"],
 
     "@entiny-plugins/voice-changer": ["@entiny-plugins/voice-changer@workspace:plugins/features/voice-changer"],
+
+    "@entiny-plugins/entinygram-tunnel": ["@entiny-plugins/entinygram-tunnel@workspace:plugins/features/entinygram-tunnel"],
 
     "@entiny-plugins/yandex": ["@entiny-plugins/yandex@workspace:plugins/features/yandex"],
 
