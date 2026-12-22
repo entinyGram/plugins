@@ -51,6 +51,13 @@
         "@inugram/plugin-types": "workspace:*",
       },
     },
+    "plugins/features/call-recorder": {
+      "name": "@entiny-plugins/call-recorder",
+      "devDependencies": {
+        "@inugram/cli": "workspace:*",
+        "@inugram/plugin-types": "workspace:*",
+      },
+    },
     "plugins/features/chat-backups": {
       "name": "@entiny-plugins/chat-backups",
       "devDependencies": {
@@ -226,6 +233,8 @@
     "@entiny-plugins/calendar-systems": ["@entiny-plugins/calendar-systems@workspace:plugins/features/calendar-systems"],
 
     "@entiny-plugins/call-avatar": ["@entiny-plugins/call-avatar@workspace:plugins/features/call-avatar"],
+
+    "@entiny-plugins/call-recorder": ["@entiny-plugins/call-recorder@workspace:plugins/features/call-recorder"],
 
     "@entiny-plugins/chat-backups": ["@entiny-plugins/chat-backups@workspace:plugins/features/chat-backups"],
 
