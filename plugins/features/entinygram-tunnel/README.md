@@ -12,6 +12,14 @@ The engine maps known production DC addresses to `kws1.web.telegram.org` through
 
 Known Android test DC addresses (DC1–3, IPv4 and IPv6) use the separate `/apiws_test` path. Production addresses stay on `/apiws`. The plugin never changes account environments.
 
+## Connection options
+
+Stop the tunnel before changing these settings. They apply to automatic and manual routes.
+
+- **Address order** defaults to the system resolver order for the first address family. Prefer IPv4 or IPv6 to change the starting family. The dialer interleaves both families, starts a second TCP attempt after 250 ms or immediately on failure, and keeps at most two attempts active per connection. The TCP budget is ten seconds after DNS resolution. Only the winner proceeds to TLS. TCP keepalive and TCP_NODELAY are enabled.
+- **Split TLS ClientHello** is experimental and off by default. It divides the first eligible handshake record into payloads of 6, 98, 1 and the remaining bytes. The handshake content, SNI and certificate verification stay unchanged. A temporary loopback listener accepts only the paired local socket, then closes. Each connection uses two extra sockets and relay tasks. Disable this option if the server rejects fragmented records.
+- These options require working DNS and connectivity. There is no external resolver, raw packet injection or decoy host. This is an independent implementation inspired by [PattNG presets](https://github.com/patterniha/PattNG/blob/f636dea4c39f7185837840d16ae3fc1b48abb491/V2rayNG/app/src/main/res/values/arrays.xml) and its socket options. It does not implement Decoy222 or load Xray.
+
 ## Manual connection
 
 Enter a trusted HTTPS CONNECT proxy or copy a host:port or https://host:port and select Import HTTPS gateway. Only this action reads the clipboard. Confirming the address switches to manual mode and clears any previous custom SNI on import. Manual sessions require a tap to start after reload.

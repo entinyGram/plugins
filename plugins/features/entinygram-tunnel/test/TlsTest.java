@@ -10,7 +10,7 @@ public class TlsTest {
         try (SSLServerSocket server = (SSLServerSocket) SSLServerSocketFactory.getDefault()
                 .createServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
             server.setSoTimeout(5000);
-            for (String host : new String[]{"127.0.0.1", "gateway.test", "localhost"}) {
+            for (boolean split : new boolean[]{false,true}) for (String host : new String[]{"127.0.0.1", "gateway.test", "localhost"}) {
                 boolean valid = !host.equals("localhost");
                 CompletableFuture<Boolean> received = CompletableFuture.supplyAsync(() -> {
                     try (SSLSocket s = (SSLSocket) server.accept()) {
@@ -22,7 +22,7 @@ public class TlsTest {
                         return reader.read() == 'Y';
                     } catch (IOException e) { return false; }
                 });
-                try (Tunnel t = new Tunnel("127.0.0.1", server.getLocalPort(), host, "", "", 8192);
+                try (Tunnel t = new Tunnel("127.0.0.1", server.getLocalPort(), host, "", "", 8192, 0, split);
                      Socket client = new Socket("127.0.0.1", t.port())) {
                     TunnelTest.login(client, t.token);
                     DataInputStream in = new DataInputStream(client.getInputStream());

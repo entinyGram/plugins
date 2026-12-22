@@ -12,7 +12,8 @@ public final class Tunnel implements Closeable {
     private final String host, auth;
     private final int port;
     private final String identity;
-    private final int buffer;
+    private final int buffer, preference;
+    private final boolean splitHello;
     private ServerSocket shared;
     public final java.util.concurrent.atomic.AtomicLong received = new java.util.concurrent.atomic.AtomicLong();
     public volatile String error = "";
@@ -23,6 +24,13 @@ public final class Tunnel implements Closeable {
     public final String token = UUID.randomUUID().toString();
 
     public Tunnel(String host, int port, String identity, String user, String pass, int buffer) throws IOException {
+        this(host, port, identity, user, pass, buffer, 0, false);
+    }
+
+    Tunnel(String host, int port, String identity, String user, String pass, int buffer,
+           int preference, boolean splitHello) throws IOException {
+        this.preference = preference;
+        this.splitHello = splitHello;
         this.host = host;
         this.port = port;
         this.identity = identity.isEmpty() ? host : identity;
@@ -69,8 +77,7 @@ public final class Tunnel implements Closeable {
     }
 
     private void serve(Socket client, String credential) {
-        Socket raw = new Socket(Proxy.NO_PROXY);
-        live.add(raw);
+        Socket connected = null, transport = null;
         try {
             if (listener.isClosed()) return;
             client.setSoTimeout(10000);
@@ -94,9 +101,12 @@ public final class Tunnel implements Closeable {
             URI endpoint = automatic ? TelegramWs.endpoint(ip) : null;
             String remote = automatic ? endpoint.getHost() : host;
             int remotePort = automatic ? 443 : port;
-            raw.connect(new InetSocketAddress(remote, remotePort), 10000);
-            raw.setSoTimeout(10000);
-            Socket upstream = secure(raw, automatic ? remote : identity, remotePort);
+            Socket raw = connected = Dialer.connect(Dialer.order(InetAddress.getAllByName(remote), preference),
+                remotePort, live, client);
+            if (listener.isClosed() || client.isClosed()) return;
+            transport = splitHello ? bridge(raw) : raw;
+            transport.setSoTimeout(10000);
+            Socket upstream = secure(transport, automatic ? remote : identity, remotePort);
             OutputStream send = upstream.getOutputStream();
             InputStream receive = upstream.getInputStream();
             TelegramWs ws = automatic ? new TelegramWs(send) : null;
@@ -137,7 +147,51 @@ public final class Tunnel implements Closeable {
             }
         } finally {
             closeSocket(client);
-            closeSocket(raw);
+            if (transport != null && transport != connected) closeSocket(transport);
+            if (connected != null) closeSocket(connected);
+        }
+    }
+
+    // Android TLS providers may write directly to the descriptor. A private
+    // socket pair lets us reframe the first record without changing providers.
+    private Socket bridge(Socket raw) throws IOException {
+        InetAddress loop = InetAddress.getByName("127.0.0.1");
+        Socket local = new Socket(Proxy.NO_PROXY);
+        try (ServerSocket bind = new ServerSocket(0, 1, loop)) {
+            bind.setSoTimeout(2000);
+            local.connect(bind.getLocalSocketAddress(),2000);
+            local.setTcpNoDelay(true);
+            Socket peer = bind.accept();
+            live.add(peer);
+            live.add(local);
+            try {
+                if (!peer.getRemoteSocketAddress().equals(local.getLocalSocketAddress()) ||
+                        raw.isClosed() || listener.isClosed()) throw new SocketException("Local pair closed");
+                peer.setTcpNoDelay(true);
+                pool.execute(() -> {
+                    try {
+                        peer.setSoTimeout(10000);
+                        InputStream in = peer.getInputStream();
+                        OutputStream out = raw.getOutputStream();
+                        HelloRecords.first(in,out);
+                        peer.setSoTimeout(0);
+                        pump(in,out,false);
+                    } catch (IOException ignored) {}
+                    finally { closeSocket(peer); closeSocket(raw); }
+                });
+                pool.execute(() -> {
+                    try { pump(raw.getInputStream(),peer.getOutputStream(),false); }
+                    catch (IOException ignored) {}
+                    finally { closeSocket(peer); closeSocket(raw); }
+                });
+                return local;
+            } catch (IOException | RuntimeException e) {
+                closeSocket(peer);
+                throw e;
+            }
+        } catch (IOException | RuntimeException e) {
+            closeSocket(local);
+            throw e;
         }
     }
 

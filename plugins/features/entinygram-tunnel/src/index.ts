@@ -8,6 +8,9 @@ const config = JSON.parse(stored || '{"host":"","port":443,"sni":"","profile":1}
 const fresh = stored == null
 config.auto = config.auto ?? !config.host
 config.enabled = config.enabled ?? fresh
+const families = ['System order', 'Prefer IPv4', 'Prefer IPv6']
+config.family = [0, 1, 2].includes(config.family) ? config.family : 0
+config.splitHello = config.splitHello === true
 let manager: JavaObject | undefined
 let loaded = false
 let running = false
@@ -109,7 +112,7 @@ async function connect() {
 }
 
 function start(host: string, port: number, sni: string, user: string, pass: string) {
-  if (engine().call('start', host, port, sni, user, pass, config.profile) === false) {
+  if (engine().call('start', host, port, sni, user, pass, config.profile, [0, 4, 6][config.family], config.splitHello) === false) {
     fail('Another plugin controls the proxy. Stop it first.')
     return
   }
@@ -172,6 +175,16 @@ const page = ui.settingsPage({
         config.sni = name
         error = ''
       }, config.sni || 'Gateway host')] : []),
+      button('Address order · ' + families[config.family], () => {
+        config.family = (config.family + 1) % families.length
+      }, 'Try another address after 250 ms when available'),
+      ui.check({
+        id: 'splitHello',
+        text: 'Split TLS ClientHello',
+        subtitle: 'Experimental · more resources per connection. Disable if TLS fails.',
+        checked: config.splitHello,
+        onChange: enabled => guarded(() => { config.splitHello = enabled })(),
+      }),
       button('Performance · ' + profiles[config.profile], () => {
         config.profile = (config.profile + 1) % profiles.length
       }, 'Check every ' + [90, 45, 20][config.profile] + ' seconds'),

@@ -38,12 +38,12 @@ public final class Manager {
     public synchronized String error() { return lastError; }
 
     public synchronized boolean start(String host, int port, String name, String user, String password,
-                                   int profile) throws Exception {
+                                   int profile, int preference, boolean splitHello) throws Exception {
         if (closed || current != null) throw new IllegalStateException();
         interval = new int[]{90, 45, 20}[profile];
         if (!lease.acquire()) return false;
         try {
-            current = new Tunnel(host, port, name, user, password, new int[]{8192,16384,32768}[profile]);
+            current = new Tunnel(host, port, name, user, password, new int[]{8192,16384,32768}[profile], preference, splitHello);
             lastError = "";
             reconnect();
             return true;
